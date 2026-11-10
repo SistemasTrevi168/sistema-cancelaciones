@@ -26,6 +26,15 @@ def es_admin(usuario: dict) -> bool:
     return bool(usuario and usuario.get("es_admin"))
 
 
+SOLO_ADMIN = "Solo los administradores pueden compartir expedientes."
+
+
+def _solo_admin(usuario: dict):
+    """Compartir (y quitar accesos) es solo para administradores: ellos reparten los expedientes de los operadores."""
+    if not es_admin(usuario):
+        raise HTTPException(status_code=403, detail=SOLO_ADMIN)
+
+
 def es_revisor(usuario: dict) -> bool:
     return bool(usuario) and not es_admin(usuario) and usuario.get("role") == "revisor"
 
@@ -121,8 +130,7 @@ def _destinatarios(db: Session, usernames: List[str], yo: str) -> List[str]:
 @router.get("/directorio")
 def directorio(db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     """Personas a las que se les puede compartir: operadores, revisores y administradores activos."""
-    if es_revisor(usuario):
-        raise HTTPException(status_code=403, detail="Tu usuario es de revisión: no puede compartir expedientes.")
+    _solo_admin(usuario)
     gente = db.query(models.Usuario).filter(models.Usuario.activo.is_(True), models.Usuario.username != usuario["username"]).all()
     lista = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username, "rol": rol_de(u)} for u in gente if rol_de(u) in DESTINOS]
     return sorted(lista, key=lambda x: x["nombre"].lower())
@@ -130,6 +138,7 @@ def directorio(db: Session = Depends(get_db), usuario: dict = Depends(require_us
 
 @router.get("/expediente/{expediente_id}")
 def accesos_expediente(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    _solo_admin(usuario)
     exps = _mis_expedientes(db, [expediente_id], usuario)
     if not exps:
         raise HTTPException(status_code=404, detail="Expediente no encontrado")
@@ -139,7 +148,8 @@ def accesos_expediente(expediente_id: str, db: Session = Depends(get_db), usuari
 
 @router.get("/todos")
 def accesos_a_todo(propietario: Optional[str] = None, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
-    """Personas que tienen acceso a TODOS mis expedientes."""
+    """Personas que tienen acceso a TODOS los expedientes de una persona (el admin indica de quién)."""
+    _solo_admin(usuario)
     dueno = propietario if (propietario and es_admin(usuario)) else usuario["username"]
     C = models.Compartido
     nombres = _nombres(db)
@@ -151,12 +161,16 @@ def accesos_a_todo(propietario: Optional[str] = None, db: Session = Depends(get_
 def compartir(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     """
     {ids: [...], usuarios: [...]}  -> comparte esos expedientes
-    {todos: true, usuarios: [...]} -> comparte todos mis expedientes (también los futuros)
+    {todos: true, usuarios: [...], propietario: "x"} -> comparte todos los expedientes de esa persona (también los futuros);
+                                                       sin propietario, los del propio administrador
+    Solo administradores.
     """
-    if es_revisor(usuario):
-        raise HTTPException(status_code=403, detail="Tu usuario es de revisión: no puede compartir expedientes.")
+    _solo_admin(usuario)
     yo = usuario["username"]
+    dueno = str(payload.get("propietario") or yo)
     para = _destinatarios(db, payload.get("usuarios") or [], yo)
+    if payload.get("todos"):
+        para = [u for u in para if u != dueno]
     if not para:
         raise HTTPException(status_code=400, detail="Elige al menos a una persona para compartir.")
     C = models.Compartido
@@ -164,14 +178,18 @@ def compartir(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db)
     nombres = _nombres(db)
     quien = nombres.get(yo, yo)
     if payload.get("todos"):
+        if dueno != yo and not db.query(models.Usuario.id).filter(models.Usuario.username == dueno).first():
+            raise HTTPException(status_code=404, detail="No existe esa persona.")
+        de_quien = "sus expedientes" if dueno == yo else f"los expedientes de {nombres.get(dueno, dueno)}"
         for u in para:
-            if not db.query(C.id).filter(C.propietario == yo, C.con_usuario == u, C.todos.is_(True)).first():
-                db.add(C(propietario=yo, con_usuario=u, todos=True, creado_por=yo))
+            if not db.query(C.id).filter(C.propietario == dueno, C.con_usuario == u, C.todos.is_(True)).first():
+                db.add(C(propietario=dueno, con_usuario=u, todos=True, creado_por=yo))
                 nuevos += 1
-                notificaciones.notificar(db, u, "compartir_todo", f"{quien} te dio acceso a todos sus expedientes",
-                                         "También verás los que haga después. Están en «Compartidos conmigo».", {"de": yo, "de_nombre": quien})
+                notificaciones.notificar(db, u, "compartir_todo", f"{quien} te dio acceso a todos {de_quien}",
+                                         "También verás los que se hagan después. Están en «Compartidos conmigo».",
+                                         {"de": yo, "de_nombre": quien, "propietario": dueno})
         db.commit()
-        kpis.registrar(yo, "compartir_todo", con=para)
+        kpis.registrar(yo, "compartir_todo", con=para, propietario=dueno)
         return {"status": "exito", "nuevos": nuevos}
 
     exps = _mis_expedientes(db, payload.get("ids") or [], usuario)
@@ -205,10 +223,10 @@ def compartir(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db)
 def quitar(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     """
     {ids: [...], usuarios: [...]}  -> quita el acceso directo a esos expedientes
-    {todos: true, usuarios: [...]} -> quita el acceso a todos mis expedientes
+    {todos: true, usuarios: [...], propietario: "x"} -> quita el acceso a todos los expedientes de esa persona
+    Solo administradores.
     """
-    if es_revisor(usuario):
-        raise HTTPException(status_code=403, detail="Tu usuario es de revisión: no puede compartir expedientes.")
+    _solo_admin(usuario)
     yo = usuario["username"]
     usuarios = list(dict.fromkeys(payload.get("usuarios") or []))
     if not usuarios:
@@ -221,9 +239,9 @@ def quitar(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), u
         dueno = payload.get("propietario") if (payload.get("propietario") and es_admin(usuario)) else yo
         afectados = [c.con_usuario for c in db.query(C).filter(C.propietario == dueno, C.todos.is_(True), C.con_usuario.in_(usuarios)).all()]
         quitados = db.query(C).filter(C.propietario == dueno, C.todos.is_(True), C.con_usuario.in_(usuarios)).delete(synchronize_session=False)
-        de_quien = "sus" if dueno == yo else f"los de {nombres.get(dueno, dueno)}"
+        de_quien = "sus expedientes" if dueno == yo else f"los expedientes de {nombres.get(dueno, dueno)}"
         for u in dict.fromkeys(afectados):
-            notificaciones.notificar(db, u, "quitar_todo", f"{quien} dejó de compartirte todos {de_quien} expedientes",
+            notificaciones.notificar(db, u, "quitar_todo", f"{quien} dejó de compartirte todos {de_quien}",
                                      "Los que te compartió uno por uno los sigues viendo en «Compartidos conmigo».", {"de": yo, "de_nombre": quien, "propietario": dueno})
         db.commit()
         kpis.registrar(yo, "quitar_acceso_todo", con=usuarios)

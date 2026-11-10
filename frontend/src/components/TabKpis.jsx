@@ -44,11 +44,17 @@ const duracion = (seg) => {
 const pct = (v) => (v === null || v === undefined ? '—' : `${v}%`);
 
 // ---------- Colores: cada persona conserva su color en todas las gráficas ----------
+// Colores bien distintos entre sí (antes, de la 9.ª persona en adelante todos salían grises)
 const COLORES = {
-  claro: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
-  oscuro: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'],
+  claro: ['#2563eb', '#f97316', '#16a34a', '#eab308', '#db2777', '#7c3aed', '#dc2626', '#0891b2', '#92400e', '#475569', '#84cc16', '#c026d3', '#0d9488', '#1e3a8a'],
+  oscuro: ['#60a5fa', '#fb923c', '#4ade80', '#facc15', '#f472b6', '#a78bfa', '#f87171', '#22d3ee', '#d97706', '#94a3b8', '#a3e635', '#e879f9', '#2dd4bf', '#93c5fd'],
 };
-const COLOR_OTROS = '#898781';
+// Si hubiera más personas que colores, se reparten tonos con el «ángulo dorado» (nunca se repiten)
+const colorExtra = (i, oscuro) => `hsl(${Math.round((i * 137.508) % 360)}, ${oscuro ? 70 : 65}%, ${oscuro ? 62 : 45}%)`;
+const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const diaSemanaDe = (iso) => { const [a, m, d] = iso.split('-').map(Number); return (new Date(a, m - 1, d).getDay() + 6) % 7; };
+const lunesDe = (iso) => { const [a, m, d] = iso.split('-').map(Number); const f = new Date(a, m - 1, d); f.setDate(f.getDate() - ((f.getDay() + 6) % 7)); return aISO(f); };
+const FRANJAS = { manana: [0, 11], tarde: [12, 17], noche: [18, 23] };
 
 // ---------- Gráfica de columnas apiladas por persona (con tooltip) ----------
 function Columnas({ datos, alto = 180, etiquetaCada = 1, theme }) {
@@ -90,6 +96,11 @@ function Columnas({ datos, alto = 180, etiquetaCada = 1, theme }) {
                 <div className={`kpi-tooltip ${i > datos.length * 0.7 ? 'izq' : ''}`} style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: theme.textPrimary }}>
                   <strong>{d.titulo || d.etiqueta}</strong>
                   <div>{d.valor} expediente{d.valor === 1 ? '' : 's'}</div>
+                  {d.detalle?.length > 0 && (
+                    <div className="kpi-tooltip-fechas" style={{ color: theme.textSecondary, borderColor: theme.border }}>
+                      {d.detalle.map((t) => <div key={t}>{t}</div>)}
+                    </div>
+                  )}
                   {d.segmentos.length > 1 && (
                     <ul>
                       {[...d.segmentos].filter((sg) => sg.valor > 0).sort((a, b) => b.valor - a.valor).map((sg) => (
@@ -271,7 +282,8 @@ export default function TabKpis() {
   }, [datos]);
   const colorDe = (nombre) => {
     const i = ordenColores.indexOf(nombre);
-    return i >= 0 && i < paleta.length ? paleta[i] : COLOR_OTROS;
+    if (i < 0) return isDarkMode ? '#94a3b8' : '#64748b';
+    return i < paleta.length ? paleta[i] : colorExtra(i, isDarkMode);
   };
   const nombres = useMemo(() => Object.fromEntries((datos?.usuarios || []).map((u) => [u.username, u.nombre || u.username])), [datos]);
   const nombreDe = (u) => nombres[u] || u;
@@ -284,6 +296,48 @@ export default function TabKpis() {
   };
   const dias = datos?.por_dia || [];
   const cambio = r?.cambio_pct;
+
+  // ---- Filtros de las gráficas «¿A qué hora?» y «Por día de la semana» (con el detalle fecha × hora) ----
+  const [filtroHora, setFiltroHora] = useState(''); // '' | 'dia:0..6' | 'fecha:AAAA-MM-DD'
+  const [franja, setFranja] = useState(''); // '' | manana | tarde | noche
+  const [semana, setSemana] = useState(''); // '' | lunes de la semana (AAAA-MM-DD)
+  const celdas = useMemo(() => datos?.por_fecha_hora || [], [datos]);
+  const fechasConDatos = useMemo(() => {
+    const t = {};
+    celdas.forEach((c) => { t[c.fecha] = (t[c.fecha] || 0) + Object.values(c.por_usuario).reduce((a, b) => a + b, 0); });
+    return Object.entries(t).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [celdas]);
+  const semanasConDatos = useMemo(() => [...new Set(fechasConDatos.map(([f]) => lunesDe(f)))].sort().reverse(), [fechasConDatos]);
+  // Si se cambia el periodo, un filtro que ya no aplica se quita solo
+  const filtroHoraVigente = filtroHora.startsWith('fecha:') && !fechasConDatos.some(([f]) => `fecha:${f}` === filtroHora) ? '' : filtroHora;
+  const semanaVigente = semana && !semanasConDatos.includes(semana) ? '' : semana;
+  const sumar = (destino, porUsuario) => { Object.entries(porUsuario).forEach(([u, n]) => { destino[u] = (destino[u] || 0) + n; }); };
+  const total = (pu) => Object.values(pu).reduce((a, b) => a + b, 0);
+  const topFechas = (mapa, max = 4, conDia = true) => Object.entries(mapa).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0])).slice(0, max)
+    .map(([f, n]) => `${conDia ? `${DIAS_SEMANA[diaSemanaDe(f)].slice(0, 3)} ` : ''}${fechaCorta(f)} (${n})`);
+  const serieHoras = useMemo(() => {
+    const horas = Array.from({ length: 24 }, (_, h) => ({ hora: h, pu: {}, fechas: {} }));
+    celdas.forEach((c) => {
+      if (filtroHoraVigente.startsWith('dia:') && diaSemanaDe(c.fecha) !== Number(filtroHoraVigente.slice(4))) return;
+      if (filtroHoraVigente.startsWith('fecha:') && c.fecha !== filtroHoraVigente.slice(6)) return;
+      sumar(horas[c.hora].pu, c.por_usuario);
+      horas[c.hora].fechas[c.fecha] = (horas[c.hora].fechas[c.fecha] || 0) + total(c.por_usuario);
+    });
+    return horas;
+  }, [celdas, filtroHoraVigente]);
+  const serieSemana = useMemo(() => {
+    const dias7 = DIAS_SEMANA.map((dia) => ({ dia, pu: {}, fechas: {} }));
+    celdas.forEach((c) => {
+      if (franja && (c.hora < FRANJAS[franja][0] || c.hora > FRANJAS[franja][1])) return;
+      if (semanaVigente && lunesDe(c.fecha) !== semanaVigente) return;
+      const i = diaSemanaDe(c.fecha);
+      sumar(dias7[i].pu, c.por_usuario);
+      dias7[i].fechas[c.fecha] = (dias7[i].fechas[c.fecha] || 0) + total(c.por_usuario);
+    });
+    return dias7;
+  }, [celdas, franja, semanaVigente]);
+  const conDetalle = celdas.length > 0 || !(datos?.por_hora || []).some((h) => h.total); // servidor anterior: sin detalle
+  const estiloFiltro = { borderColor: theme.border, backgroundColor: theme.inputBg, color: theme.textPrimary };
 
   return (
     <div className="kpis">
@@ -385,15 +439,53 @@ export default function TabKpis() {
 
           <div className="kpi-dos">
             <Tarjeta titulo="¿A qué hora se generan?" theme={theme}>
+              {conDetalle && (
+                <div className="kpi-grafica-filtros">
+                  <Selector id="kpi-filtro-hora" aria-label="Qué días" value={filtroHoraVigente} onChange={(e) => setFiltroHora(e.target.value)} className="selector-plantilla" style={estiloFiltro}>
+                    <option value="">Todos los días del periodo</option>
+                    <optgroup label="Solo un día de la semana">
+                      {DIAS_SEMANA.map((d, i) => <option key={d} value={`dia:${i}`}>Solo los {d.toLowerCase()}{d.endsWith('s') ? '' : 's'}</option>)}
+                    </optgroup>
+                    <optgroup label="Un día en específico">
+                      {fechasConDatos.map(([f, n]) => <option key={f} value={`fecha:${f}`}>{DIAS_SEMANA[diaSemanaDe(f)]} {fechaLarga(f)} ({n})</option>)}
+                    </optgroup>
+                  </Selector>
+                </div>
+              )}
               <Columnas
                 theme={theme} alto={160} etiquetaCada={angosto ? 6 : 3}
-                datos={(datos.por_hora || []).map((h) => ({ clave: h.hora, etiqueta: `${h.hora}h`, titulo: `${String(h.hora).padStart(2, '0')}:00 – ${String(h.hora).padStart(2, '0')}:59`, valor: h.total, segmentos: segmentosDe(h.por_usuario, h.total) }))}
+                datos={conDetalle
+                  ? serieHoras.map((h) => ({
+                    clave: h.hora, etiqueta: `${h.hora}h`, titulo: `${String(h.hora).padStart(2, '0')}:00 – ${String(h.hora).padStart(2, '0')}:59`,
+                    valor: total(h.pu), segmentos: segmentosDe(h.pu, total(h.pu)),
+                    detalle: filtroHoraVigente.startsWith('fecha:') ? [] : (Object.keys(h.fechas).length ? [`Días con más: ${topFechas(h.fechas, 3).join(' · ')}`] : []),
+                  }))
+                  : (datos.por_hora || []).map((h) => ({ clave: h.hora, etiqueta: `${h.hora}h`, titulo: `${String(h.hora).padStart(2, '0')}:00 – ${String(h.hora).padStart(2, '0')}:59`, valor: h.total, segmentos: segmentosDe(h.por_usuario, h.total) }))}
               />
             </Tarjeta>
             <Tarjeta titulo="Por día de la semana" theme={theme}>
+              {conDetalle && (
+                <div className="kpi-grafica-filtros">
+                  <Selector id="kpi-filtro-franja" aria-label="Horario" value={franja} onChange={(e) => setFranja(e.target.value)} className="selector-plantilla" style={estiloFiltro}>
+                    <option value="">Todo el día</option>
+                    <option value="manana">Mañana (antes de las 12)</option>
+                    <option value="tarde">Tarde (12:00 a 17:59)</option>
+                    <option value="noche">Noche (18:00 en adelante)</option>
+                  </Selector>
+                  <Selector id="kpi-filtro-semana" aria-label="Semana" value={semanaVigente} onChange={(e) => setSemana(e.target.value)} className="selector-plantilla" style={estiloFiltro}>
+                    <option value="">Todas las semanas</option>
+                    {semanasConDatos.map((l) => <option key={l} value={l}>Semana del {fechaLarga(l)}</option>)}
+                  </Selector>
+                </div>
+              )}
               <Columnas
                 theme={theme} alto={160}
-                datos={(datos.por_dia_semana || []).map((d) => ({ clave: d.dia, etiqueta: d.dia.slice(0, 3), titulo: d.dia, valor: d.total, segmentos: segmentosDe(d.por_usuario, d.total) }))}
+                datos={conDetalle
+                  ? serieSemana.map((d) => ({
+                    clave: d.dia, etiqueta: d.dia.slice(0, 3), titulo: d.dia, valor: total(d.pu), segmentos: segmentosDe(d.pu, total(d.pu)),
+                    detalle: Object.keys(d.fechas).length ? [`Fechas: ${topFechas(d.fechas, 6, false).join(' · ')}${Object.keys(d.fechas).length > 6 ? ' …' : ''}`] : [],
+                  }))
+                  : (datos.por_dia_semana || []).map((d) => ({ clave: d.dia, etiqueta: d.dia.slice(0, 3), titulo: d.dia, valor: d.total, segmentos: segmentosDe(d.por_usuario, d.total) }))}
               />
             </Tarjeta>
           </div>

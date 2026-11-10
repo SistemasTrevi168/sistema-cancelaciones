@@ -122,8 +122,11 @@ code {
 }
 
 .fade-in {
-  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
+/* El contenedor de todo el sistema no debe quedarse con «transform» al terminar su animación: si se queda,
+   lo que va fijo en pantalla se acomoda respecto a la página entera (en iPhone deja espacio de más abajo) */
+.layout-app.fade-in, .layout-app.entrada-sistema { animation-fill-mode: backwards; }
 
 @keyframes slideUp {
   from {
@@ -1781,6 +1784,9 @@ body.arrastrando-filas, body.arrastrando-filas * { cursor: row-resize !important
   box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.25);
   animation: aparecerMenuCampo 0.15s ease-out both;
 }
+/* La barra del expediente queda encima del cuerpo (pestañas Datos/Documentos, visor): el «¿Por qué?» nunca
+   se esconde detrás */
+.espacio-barra { position: relative; z-index: 60; }
 .sugerencia-porque ul {
   margin: 0;
   padding-left: 18px;
@@ -2173,6 +2179,12 @@ body.arrastrando-filas, body.arrastrando-filas * { cursor: row-resize !important
   }
   .sugerencia-compacta {
     min-width: 0;
+  }
+}
+/* En celular el «¿Por qué?» se abre dentro del mismo recuadro (empuja lo de abajo, no queda encima ni detrás) */
+@media (max-width: 768px) {
+  .sugerencia-compacta .sugerencia-porque {
+    position: static; flex-basis: 100%; margin-top: 4px; box-shadow: none;
   }
 }
 
@@ -2743,6 +2755,8 @@ body.arrastrando-filas, body.arrastrando-filas * { cursor: row-resize !important
 
 /* ===== Celular: detalles para iPhone ===== */
 @media (max-width: 1024px) {
+  /* 100vh en iPhone es la pantalla «sin barras» del navegador: con 100dvh la página no crece de más */
+  #root, #root > div, .layout-app { min-height: 100dvh !important; }
   html { -webkit-text-size-adjust: 100%; }
   body { overscroll-behavior-y: none; }
   button, a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -4007,3 +4021,43 @@ button.chip-filtro-lote.activo { box-shadow: 0 0 0 2px currentColor; }
 .zona-complementarios.arrastrando { box-shadow: inset 0 0 0 3px rgba(37, 99, 235, .15); }
 .complementarios-filtros .usuarios-buscar { min-width: 220px; }
 @media (max-width: 768px) { .complementarios-filtros .usuarios-buscar { margin-left: 0 !important; width: 100%; } }
+
+/* ---- Reportes: filtros de las gráficas y fechas en el recuadro de detalle ---- */
+.kpi-grafica-filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: -2px 0 10px; }
+.kpi-grafica-filtros .selector-plantilla { min-width: 0 !important; width: auto; flex: 1 1 180px; max-width: 320px; font-size: 12.5px; }
+.kpi-tooltip-fechas { font-size: 11.5px; line-height: 1.45; margin: 4px 0 2px; padding-top: 4px; border-top: 1px dashed; max-width: 260px; white-space: normal; }
+@media (max-width: 768px) { .kpi-grafica-filtros .selector-plantilla { max-width: none; flex-basis: 100%; } }
+
+/* ---- Repartir expedientes (administradores) ---- */
+.repartir-paso { border: 1px solid; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+.repartir-paso h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 15px; }
+.repartir-num { width: 22px; height: 22px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.repartir-paso .selector-plantilla { max-width: 520px; width: 100%; }
+.repartir-todos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; border: 1px solid; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
+.repartir-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid; border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; font-weight: 600; }
+.repartir-chip button { background: none; border: none; color: #dc2626; cursor: pointer; display: flex; padding: 2px 4px; }
+.repartir-filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.repartir-filtros .selector-plantilla { width: auto; min-width: 170px; flex: 0 1 200px; }
+.repartir-buscar { display: flex; align-items: center; gap: 6px; border: 1px solid; border-radius: 8px; padding: 0 10px; flex: 1 1 240px; }
+.repartir-buscar input { border: none; outline: none; background: transparent; padding: 9px 0; font-size: 13px; width: 100%; font-family: inherit; }
+.repartir-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.repartir-marcar { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; font-weight: 700; font-size: 12.5px; cursor: pointer; padding: 4px 0 8px; font-family: inherit; }
+.repartir-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 520px; overflow-y: auto; }
+.repartir-lista li { border: 1px solid; border-radius: 10px; padding: 8px 10px; }
+.repartir-lista li.marcado { box-shadow: 0 0 0 1px currentColor inset; }
+.repartir-lista label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.repartir-exp { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.repartir-exp strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repartir-exp small { font-size: 11.5px; }
+.repartir-estado { border: 1px solid; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.repartir-con { display: flex; align-items: center; gap: 5px; background: none; border: none; cursor: pointer; font-size: 11.5px; padding: 4px 0 0 28px; text-align: left; font-family: inherit; }
+.repartir-destinos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.repartir-destinos button { border: 1px solid; border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; display: inline-flex; align-items: baseline; gap: 6px; }
+.repartir-destinos button small { font-size: 10.5px; opacity: .75; font-weight: 600; }
+.repartir-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 768px) {
+  .repartir-paso { padding: 12px; }
+  .repartir-filtros .selector-plantilla { flex: 1 1 100%; }
+  .repartir-acciones .boton-barra { width: 100%; justify-content: center; }
+  .repartir-lista { max-height: none; }
+}

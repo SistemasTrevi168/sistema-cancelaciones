@@ -31,6 +31,7 @@ import TabMasivo from './components/TabMasivo';
 import TabUsuarios from './components/TabUsuarios';
 import TabKpis from './components/TabKpis';
 import TabRegistroCompartidos from './components/TabRegistroCompartidos';
+import TabRepartir from './components/TabRepartir';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
 import NavegacionMovil from './components/NavegacionMovil';
@@ -2064,12 +2065,13 @@ const handleExcelSubmit = async (e) => {
   const esAdmin = currentUser?.es_admin || currentUser?.role === 'admin';
   // Usuario de revisión: no hace expedientes, solo revisa/edita/descarga los que le comparten
   const esRevisor = !esAdmin && currentUser?.role === 'revisor';
-  const puedeCompartir = puedeServidor('compartir') && !esRevisor;
+  // Compartir: solo administradores (ellos reparten los expedientes de los operadores)
+  const puedeCompartir = puedeServidor('compartir') && !esRevisor && (esAdmin || !puedeServidor('compartir_solo_admin'));
   // «Compartidos conmigo» va en el menú de los operadores (y del revisor); al admin le sale cuando alguien le comparte algo.
   // Si un admin tiene algo compartido de antes, también se le muestra.
   const verCompartidos = puedeServidor('compartir') && (!esAdmin || hayCompartidos);
   const abrirCompartir = (opciones) => setModalCompartir(opciones || null);
-  const PESTANAS_OPERADOR = ['single', 'batch', 'manual', 'excel', 'history', 'users', 'kpis', 'templates', 'registro', 'panel'];
+  const PESTANAS_OPERADOR = ['single', 'batch', 'manual', 'excel', 'history', 'users', 'kpis', 'templates', 'registro', 'panel', 'repartir'];
 
   // Al entrar: ¿le han compartido algo? (para mostrar «Compartidos conmigo» en el menú)
   useEffect(() => {
@@ -2832,6 +2834,7 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'users' && esAdmin && <TabUsuarios />}
               {activeTab === 'kpis' && esAdmin && <TabKpis />}
               {activeTab === 'registro' && esAdmin && <TabRegistroCompartidos />}
+              {activeTab === 'repartir' && esAdmin && <TabRepartir />}
               {activeTab === 'panel' && esAdmin && <TabPanelAdmin />}
               {activeTab === 'perfil' && <TabPerfil />}
               </div>

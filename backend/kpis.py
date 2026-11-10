@@ -248,6 +248,12 @@ def calcular(db: Session, desde: Optional[str], hasta: Optional[str], usuario: O
     for e in exps:
         hora_usr[e["fecha"].hour][e["usuario"]] += 1
         sem_usr[e["fecha"].weekday()][e["usuario"]] += 1
+    # Detalle fecha × hora × persona: con esto la pantalla filtra las gráficas de hora y día de la semana
+    # (un día en específico, un día de la semana, una franja del día) y dice de qué fechas salen los números
+    fh_usr: Dict[tuple, Counter] = defaultdict(Counter)
+    for e in exps:
+        fh_usr[(e["fecha"].date().isoformat(), e["fecha"].hour)][e["usuario"]] += 1
+    por_fecha_hora = [{"fecha": f, "hora": h, "por_usuario": dict(c)} for (f, h), c in sorted(fh_usr.items())]
     por_hora = [{"hora": h, "total": sum(hora_usr[h].values()), "por_usuario": dict(hora_usr[h])} for h in range(24)]
     por_dia_semana = [{"dia": DIAS_SEMANA[i], "total": sum(sem_usr[i].values()), "por_usuario": dict(sem_usr[i])} for i in range(7)]
 
@@ -286,6 +292,7 @@ def calcular(db: Session, desde: Optional[str], hasta: Optional[str], usuario: O
         "por_dia": serie_dia,
         "por_hora": por_hora,
         "por_dia_semana": por_dia_semana,
+        "por_fecha_hora": por_fecha_hora,
         "plantillas": [{"plantilla": k, "total": v} for k, v in plantillas.most_common(12)],
         "campos_corregidos": [{"campo": k, "veces": v} for k, v in campos.most_common(12)],
         "origenes": [{"origen": k, "nombre": ORIGENES.get(k, k), "total": v} for k, v in origenes.most_common()],

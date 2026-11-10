@@ -408,15 +408,14 @@ with cliente() as c_sh:
     r = c_sh.post("/api/expedientes/generar-manual", headers=h_r, json={"datos": {"numero_credito": "1234567890"}, "plantilla": "CDMX_AP_H_SOLTERO"})
     chk("revisor: no puede usar captura manual", r.status_code == 403, r.status_code)
     chk("revisor: no puede compartir", c_sh.get("/api/compartir/directorio", headers=h_r).status_code == 403)
-    dire = c_sh.get("/api/compartir/directorio", headers=h_p).json()
-    chk("directorio: operadores, revisores y administradores", any(d["usuario"] == otro for d in dire) and any(d["usuario"] == "admin" and d["rol"] == "admin" for d in dire), str(dire)[:160])
-    r = c_sh.post("/api/compartir", headers=h_p, json={"ids": ids[:1], "usuarios": ["admin"]})
-    chk("compartir: también con un administrador", r.status_code == 200 and r.json()["nuevos"] == 1, r.text[:200])
-    chk("compartir: el administrador lo ve en «Compartidos conmigo»", {x["id"] for x in c_sh.get("/api/compartidos", headers=h_adm).json()} >= {ids[0]})
-    c_sh.post("/api/compartir/quitar", headers=h_p, json={"ids": ids[:1], "usuarios": ["admin"]})
-    chk("compartir: se le quita el acceso al administrador", ids[0] not in {x["id"] for x in c_sh.get("/api/compartidos", headers=h_adm).json()})
-    # Compartir dos expedientes
-    r = c_sh.post("/api/compartir", headers=h_p, json={"ids": ids[:2], "usuarios": [rev]})
+    # Solo los administradores comparten (reparten los expedientes de los operadores)
+    chk("compartir: un operador ya no puede", c_sh.get("/api/compartir/directorio", headers=h_p).status_code == 403
+        and c_sh.post("/api/compartir", headers=h_p, json={"ids": ids[:1], "usuarios": [rev]}).status_code == 403
+        and c_sh.post("/api/compartir/quitar", headers=h_p, json={"ids": ids[:1], "usuarios": [rev]}).status_code == 403)
+    dire = c_sh.get("/api/compartir/directorio", headers=h_adm).json()
+    chk("directorio: operadores y revisores", any(d["usuario"] == otro for d in dire) and any(d["usuario"] == rev for d in dire), str(dire)[:160])
+    # Compartir dos expedientes (el administrador reparte los de un operador)
+    r = c_sh.post("/api/compartir", headers=h_adm, json={"ids": ids[:2], "usuarios": [rev]})
     chk("compartir: dos expedientes", r.status_code == 200 and r.json()["nuevos"] == 2, r.text[:200])
     vistos = {x["id"] for x in c_sh.get("/api/compartidos", headers=h_r).json()}
     chk("compartidos: el revisor ve esos dos", vistos == set(ids[:2]), vistos)
@@ -435,29 +434,29 @@ with cliente() as c_sh:
     _d3.close()
     hist_p = {x["id"]: x for x in c_sh.get("/api/expedientes", headers=h_p).json()}
     chk("Mi Historial: dice con quién está compartido", [g["usuario"] for g in hist_p[ids[0]]["compartido_con"]] == [rev], hist_p[ids[0]].get("compartido_con"))
-    acc = c_sh.get(f"/api/compartir/expediente/{ids[0]}", headers=h_p).json()
+    acc = c_sh.get(f"/api/compartir/expediente/{ids[0]}", headers=h_adm).json()
     chk("accesos de un expediente", len(acc) == 1 and acc[0]["usuario"] == rev and acc[0]["directo"], acc)
     tipos = [e["tipo"] for e in c_sh.get(f"/api/expedientes/{ids[0]}/bitacora", headers=h_p).json()["eventos"]]
     chk("bitácora: compartir, estado y edición del revisor", "compartir" in tipos and "estado" in tipos and "editar" in tipos, tipos)
-    # Otro operador no puede compartir lo ajeno
+    # Otro operador tampoco puede compartir
     h_o = entrar_como(otro, "Prueba2026!")
     r = c_sh.post("/api/compartir", headers=h_o, json={"ids": ids, "usuarios": [rev]})
-    chk("compartir: nadie comparte expedientes ajenos", r.status_code == 400, r.status_code)
+    chk("compartir: un operador no comparte (ni lo ajeno)", r.status_code == 403, r.status_code)
     # Quitar acceso
-    c_sh.post("/api/compartir/quitar", headers=h_p, json={"ids": [ids[1]], "usuarios": [rev]})
+    c_sh.post("/api/compartir/quitar", headers=h_adm, json={"ids": [ids[1]], "usuarios": [rev]})
     vistos = {x["id"] for x in c_sh.get("/api/compartidos", headers=h_r).json()}
     chk("quitar acceso: ya no lo ve", vistos == {ids[0]}, vistos)
     # Compartir todo (incluye los futuros): «otro» se vuelve revisor
     c_sh.put(f"/api/admin/usuarios/{lista_u[otro]['id']}/rol", headers=h_adm, json={"rol": "revisor"})
     h_o = entrar_como(otro, "Prueba2026!")
-    c_sh.post("/api/compartir", headers=h_p, json={"todos": True, "usuarios": [otro]})
+    c_sh.post("/api/compartir", headers=h_adm, json={"todos": True, "propietario": prov, "usuarios": [otro]})
     r = c_sh.post("/api/expedientes/guardar", headers=h_p, json={"expedientes": [{"ref": "n", "plantilla": "CDMX_AP_H_SOLTERO",
         "datos": {"numero_credito": f"169{SUF[:7]}".ljust(10, "1")[:10], "nombre_acreditado": "NUEVO DESPUES"}}]})
     nuevo_id = r.json()["resultados"][0]["expediente_id"]
     vistos_o = {x["id"] for x in c_sh.get("/api/compartidos", headers=h_o).json()}
     chk("compartir todo: ve todos, también los nuevos", set(ids) | {nuevo_id} <= vistos_o, len(vistos_o))
-    chk("compartir todo: aparece en la lista", [x["usuario"] for x in c_sh.get("/api/compartir/todos", headers=h_p).json()] == [otro])
-    c_sh.post("/api/compartir/quitar", headers=h_p, json={"todos": True, "usuarios": [otro]})
+    chk("compartir todo: aparece en la lista", [x["usuario"] for x in c_sh.get("/api/compartir/todos", params={"propietario": prov}, headers=h_adm).json()] == [otro])
+    c_sh.post("/api/compartir/quitar", headers=h_adm, json={"todos": True, "propietario": prov, "usuarios": [otro]})
     chk("quitar todo: ya no ve nada", c_sh.get("/api/compartidos", headers=h_o).json() == [])
     # Cambiar el tipo de usuario
     r = c_sh.put(f"/api/admin/usuarios/{lista_u[rev]['id']}/rol", headers=h_adm, json={"rol": "operador"})
@@ -664,31 +663,31 @@ with cliente() as c_nt:
         r = c_nt.post("/api/expedientes/guardar", json={"expedientes": [{"ref": "n", "datos": {**DATOS, "numero_credito": "19" + str(uuid.uuid4().int)[:8], "nombre_acreditado": f"PERSONA NOTIF {_n}"}, "plantilla": PLANTILLA}]}, headers=_ha)
         _ids.append(r.json()["resultados"][0]["expediente_id"])
     chk("notificaciones: al inicio no hay", c_nt.get("/api/notificaciones", headers=_hb).json()["no_leidas"] == 0)
-    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     _n = c_nt.get("/api/notificaciones", headers=_hb).json()
     chk("notificaciones: le llega una por compartir varios", _n["no_leidas"] == 1 and "2 expedientes" in _n["notificaciones"][0]["titulo"]
         and "PERSONA NOTIF" in _n["notificaciones"][0]["mensaje"], _n)
-    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     chk("notificaciones: volver a compartir lo mismo no avisa otra vez", c_nt.get("/api/notificaciones", headers=_hb).json()["no_leidas"] == 1)
     chk("notificaciones: quien compartió no recibe", c_nt.get("/api/notificaciones", headers=_ha).json()["no_leidas"] == 0)
-    c_nt.post("/api/compartir", json={"todos": True, "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir", json={"todos": True, "propietario": f"ntA_{SUF}", "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     _n = c_nt.get("/api/notificaciones", headers=_hb).json()
-    chk("notificaciones: compartir todos", _n["no_leidas"] == 2 and "todos sus expedientes" in _n["notificaciones"][0]["titulo"], _n)
+    chk("notificaciones: compartir todos", _n["no_leidas"] == 2 and f"todos los expedientes de ntA_{SUF}" in _n["notificaciones"][0]["titulo"], _n)
     c_nt.post("/api/notificaciones/leer", json={"ids": [_n["notificaciones"][0]["id"]]}, headers=_hb)
     chk("notificaciones: marcar una", c_nt.get("/api/notificaciones", headers=_hb).json()["no_leidas"] == 1)
     c_nt.post("/api/notificaciones/leer", json={"todas": True}, headers=_hb)
     chk("notificaciones: marcar todas", c_nt.get("/api/notificaciones", headers=_hb).json()["no_leidas"] == 0)
     chk("notificaciones: sin sesión no", c_nt.get("/api/notificaciones").status_code == 401)
     # Dejar de compartir también avisa
-    c_nt.post("/api/compartir/quitar", json={"ids": [_ids[0]], "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir/quitar", json={"ids": [_ids[0]], "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     _n = c_nt.get("/api/notificaciones", headers=_hb).json()
     chk("notificaciones: dejar de compartir avisa", _n["no_leidas"] == 1 and "dejó de compartirte un expediente" in _n["notificaciones"][0]["titulo"]
         and "PERSONA NOTIF 0" in _n["notificaciones"][0]["mensaje"], _n["notificaciones"][:1])
-    c_nt.post("/api/compartir/quitar", json={"ids": [_ids[0]], "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir/quitar", json={"ids": [_ids[0]], "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     chk("notificaciones: quitar lo que ya no tenía no avisa", c_nt.get("/api/notificaciones", headers=_hb).json()["no_leidas"] == 1)
-    c_nt.post("/api/compartir/quitar", json={"todos": True, "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir/quitar", json={"todos": True, "propietario": f"ntA_{SUF}", "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     _n = c_nt.get("/api/notificaciones", headers=_hb).json()
-    chk("notificaciones: dejar de compartir todos", "todos sus expedientes" in _n["notificaciones"][0]["titulo"] and _n["notificaciones"][0]["tipo"] == "quitar_todo", _n["notificaciones"][:1])
+    chk("notificaciones: dejar de compartir todos", f"todos los expedientes de ntA_{SUF}" in _n["notificaciones"][0]["titulo"] and _n["notificaciones"][0]["tipo"] == "quitar_todo", _n["notificaciones"][:1])
     # Quitar de la lista -> «Anteriores»
     _id1 = _n["notificaciones"][0]["id"]
     c_nt.post("/api/notificaciones/archivar", json={"ids": [_id1]}, headers=_hb)
@@ -702,11 +701,11 @@ with cliente() as c_nt:
     c_nt.post("/api/notificaciones/borrar", json={"todas": True}, headers=_hb)
     chk("notificaciones: vaciar anteriores", c_nt.get("/api/notificaciones", headers=_hb).json()["anteriores"] == [])
     # Registro de lo compartido (solo admin)
-    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_ha)
+    c_nt.post("/api/compartir", json={"ids": _ids, "usuarios": [f"ntB_{SUF}"]}, headers=_hadm)
     chk("registro: un operador no lo ve", c_nt.get("/api/compartir/registro", headers=_ha).status_code == 403)
     _r = c_nt.get("/api/compartir/registro", headers=_hadm).json()
     _mios = [x for x in _r if x["expediente_id"] in _ids]
-    chk("registro: el admin ve qué, de quién, con quién y cuándo", len(_mios) == 2 and all(x["con_usuario"] == f"ntB_{SUF}" and x["compartio"] == f"ntA_{SUF}"
+    chk("registro: el admin ve qué, de quién, con quién y cuándo", len(_mios) == 2 and all(x["con_usuario"] == f"ntB_{SUF}" and x["compartio"] == "admin"
         and x["acreditado"].startswith("PERSONA NOTIF") and x["creado_en"] for x in _mios), _mios[:1])
 
 # --- Tiempo real: con una sesión que ya no existe, el flujo avisa que se cerró ---
@@ -731,7 +730,7 @@ with cliente() as c_x:
     r = c_x.post("/api/expedientes/guardar", json={"expedientes": [{"ref": "x", "datos": {**DATOS, "numero_credito": _cr1, "folio_real": _folio,
                  "numero_escritura": "98765", "fecha_escritura": "02/07/2008"}, "plantilla": PLANTILLA}]}, headers=_ha)
     _id = r.json()["resultados"][0]["expediente_id"]
-    c_x.post("/api/compartir", json={"ids": [_id], "usuarios": [f"cmB_{SUF}"]}, headers=_ha)
+    c_x.post("/api/compartir", json={"ids": [_id], "usuarios": [f"cmB_{SUF}"]}, headers=_hadm)
     n_antes = c_x.get("/api/notificaciones", headers=_ha).json()["no_leidas"]
     r = c_x.post(f"/api/expedientes/{_id}/comentarios", json={"texto": "Corrige el folio por favor"}, headers=_hb)
     chk("comentarios: el revisor comenta", r.status_code == 200 and r.json()["comentarios"][0]["texto"] == "Corrige el folio por favor", r.text[:200])
@@ -941,6 +940,11 @@ chk("fecha: el día 1 es «primero»", services.convertir_fecha_texto("01/05/202
 
 _v = cliente().get("/api/version")
 chk("versión del servidor (sin sesión)", _v.status_code == 200 and _v.json().get("version"), _v.text[:200])
+
+_k = c_cm.get("/api/admin/kpis", headers=_hc).json()
+_fh = _k.get("por_fecha_hora") or []
+chk("kpis: detalle por fecha y hora (para los filtros)", _fh and all({"fecha", "hora", "por_usuario"} <= set(x) for x in _fh)
+    and sum(sum(x["por_usuario"].values()) for x in _fh) == _k["resumen"]["expedientes"], str(_fh[:2])[:200])
 
 # --- Subrayados en los PDF (por huella del archivo) ---
 _hs = "ab" * 32

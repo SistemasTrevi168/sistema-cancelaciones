@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BarChart3, Edit3, FileSpreadsheet, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users,
+  BarChart3, Edit3, FileSpreadsheet, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
@@ -299,6 +299,32 @@ export default function Sidebar() {
                     >
                       <BarChart3 size={18} /> Reportes por Persona
                     </button>
+                    {puedeServidor?.('compartir_solo_admin') && (
+                    <button
+                      onClick={() => setActiveTab('repartir')}
+                      data-tab="repartir"
+                      aria-current={activeTab === 'repartir' ? 'page' : undefined}
+                      className="nav-item"
+                      style={{
+                        width: '100%',
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        backgroundColor: 'transparent',
+                        color: activeTab === 'repartir' ? '#fff' : theme.textSecondary,
+                        fontWeight: '600',
+                        fontSize: '14px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        textAlign: 'left',
+                        transition: 'color 0.25s ease', position: 'relative', zIndex: 1
+                      }}
+                    >
+                      <Send size={18} /> Repartir expedientes
+                    </button>
+                    )}
                     {puedeServidor?.('registro_compartidos') && (
                     <button
                       onClick={() => setActiveTab('registro')}

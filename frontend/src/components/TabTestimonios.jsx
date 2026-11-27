@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Download, FileStack, Info, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileStack, FolderOpen, Info, Loader2, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
@@ -6,9 +6,30 @@ import { avisar } from '../ui/notificaciones';
 
 // Convertir a Testimonios: se suben Word (de fuera del sistema o descargados y modificados) y se regresan con el
 // formato de testimonio (el de la macro de la notaría) en un ZIP. Si un Word es de un expediente del sistema,
-// ese Word queda como el Word de su expediente (así lo que se descargue después sale de ese mismo Word).
+// su Word del sistema se vuelve a generar con la plantilla actual (lo que se descargue después sale de la plantilla más reciente).
 
 const POR = { marca: 'por la marca del sistema', nombre: 'por el nombre del acreditado' };
+const LOTE = 40; // se mandan de 40 en 40 para no hacer una sola petición enorme
+
+// Archivos de una carpeta arrastrada (con sus subcarpetas)
+const leerEntrada = (entrada) => new Promise((resolver) => {
+  if (!entrada) { resolver([]); return; }
+  if (entrada.isFile) { entrada.file((f) => resolver([f]), () => resolver([])); return; }
+  if (!entrada.isDirectory) { resolver([]); return; }
+  const lector = entrada.createReader();
+  const todos = [];
+  const leer = () => lector.readEntries(async (lista) => {
+    if (!lista.length) { resolver((await Promise.all(todos.map(leerEntrada))).flat()); return; }
+    todos.push(...lista);
+    leer();
+  }, () => resolver([]));
+  leer();
+});
+const archivosDeArrastre = async (dt) => {
+  const entradas = [...(dt.items || [])].map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!entradas.length) return [...(dt.files || [])];
+  return (await Promise.all(entradas.map(leerEntrada))).flat();
+};
 
 export default function TabTestimonios() {
   const { theme, esRevisor } = useApp();
@@ -17,39 +38,54 @@ export default function TabTestimonios() {
   const [actualizar, setActualizar] = useState(true);
   const [res, setRes] = useState(null); // {resultados, convertidos, actualizados, zip}
   const input = useRef(null);
+  const inputCarpeta = useRef(null);
+  const [progreso, setProgreso] = useState(null); // {hechos, total}
 
   const subir = async (lista) => {
     const archivos = [...(lista || [])];
-    const words = archivos.filter((f) => /\.docx$/i.test(f.name));
+    // Los «~$archivo.docx» son temporales de Word (archivo abierto): se ignoran
+    const words = archivos.filter((f) => /\.docx$/i.test(f.name) && !f.name.startsWith('~$'));
+    const viejos = archivos.filter((f) => /\.doc$/i.test(f.name)).length;
     if (!words.length) {
-      avisar.aviso(archivos.some((f) => /\.doc$/i.test(f.name)) ? 'Los .doc viejos no se pueden leer: ábrelos en Word y guárdalos como .docx.' : 'Elige uno o varios Word (.docx).');
+      avisar.aviso(viejos ? 'Los .doc viejos no se pueden leer: ábrelos en Word y guárdalos como .docx.' : 'No encontré Word (.docx) para convertir.');
       return;
     }
     setSubiendo(true);
+    setRes(null);
+    const total = { resultados: [], convertidos: 0, actualizados: 0, zips: [] };
     try {
-      const fd = new FormData();
-      words.forEach((f) => fd.append('files', f));
-      fd.append('actualizar', actualizar && !esRevisor ? 'true' : 'false');
-      const r = await api.post('/testimonios/convertir', fd, { timeout: 0 });
-      setRes(r.data);
-      const d = r.data || {};
-      if (d.convertidos) avisar.exito(`Listo: ${d.convertidos} Word convertido(s) a testimonio${d.actualizados ? `; ${d.actualizados} también se actualizaron en el sistema` : ''}.`);
+      for (let i = 0; i < words.length; i += LOTE) {
+        setProgreso({ hechos: i, total: words.length });
+        const fd = new FormData();
+        words.slice(i, i + LOTE).forEach((f) => fd.append('files', f, f.webkitRelativePath || f.name));
+        fd.append('actualizar', actualizar && !esRevisor ? 'true' : 'false');
+        const r = await api.post('/testimonios/convertir', fd, { timeout: 0 });
+        const d = r.data || {};
+        total.resultados.push(...(d.resultados || []));
+        total.convertidos += d.convertidos || 0;
+        total.actualizados += d.actualizados || 0;
+        if (d.zip) { total.zips.push(d.zip); bajarZip(d.zip, words.length > LOTE ? total.zips.length : 0); }
+        setRes({ ...total });
+      }
+      if (total.convertidos) avisar.exito(`Listo: ${total.convertidos} Word convertido(s) a testimonio${total.actualizados ? `; ${total.actualizados} también se actualizaron en el sistema` : ''}.`);
       else avisar.aviso('No se pudo convertir ninguno. Revisa el detalle.');
-      if (d.zip) bajarZip(d.zip);
+      if (viejos) avisar.aviso(`${viejos} archivo(s) .doc no se pudieron leer: ábrelos en Word y guárdalos como .docx.`);
     } catch (err) {
       avisar.error(err.response?.data?.detail || 'No se pudieron convertir los Word.');
     } finally {
       setSubiendo(false);
+      setProgreso(null);
       if (input.current) input.current.value = '';
+      if (inputCarpeta.current) inputCarpeta.current.value = '';
     }
   };
 
-  const bajarZip = async (token) => {
+  const bajarZip = async (token, parte = 0) => {
     try {
       const r = await api.get(`/testimonios/zip/${token}`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([r.data]));
       const a = document.createElement('a');
-      a.href = url; a.download = 'Testimonios.zip';
+      a.href = url; a.download = parte ? `Testimonios_parte_${parte}.zip` : 'Testimonios.zip';
       document.body.appendChild(a); a.click(); a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
@@ -74,18 +110,27 @@ export default function TabTestimonios() {
           className={`zona-testimonios ${arrastrando ? 'arrastrando' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }}
           onDragLeave={() => setArrastrando(false)}
-          onDrop={(e) => { e.preventDefault(); setArrastrando(false); subir(e.dataTransfer.files); }}
+          onDrop={async (e) => { e.preventDefault(); setArrastrando(false); subir(await archivosDeArrastre(e.dataTransfer)); }}
           style={{ marginTop: '16px', border: `2px dashed ${arrastrando ? '#6d28d9' : theme.border}`, borderRadius: '14px', padding: '28px 16px', textAlign: 'center', backgroundColor: theme.dropzoneBg }}>
           {subiendo ? (
-            <p style={{ margin: 0, color: theme.textSecondary, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><Loader2 size={18} className="girando" /> Convirtiendo los Word…</p>
+            <p style={{ margin: 0, color: theme.textSecondary, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+              <Loader2 size={18} className="girando" /> Convirtiendo los Word…{progreso && progreso.total > LOTE ? ` (${progreso.hechos} de ${progreso.total})` : ''}
+            </p>
           ) : (
             <>
               <Upload size={26} color="#6d28d9" />
-              <p style={{ margin: '8px 0 12px', color: theme.textPrimary, fontWeight: 600 }}>Arrastra aquí los Word o elígelos</p>
-              <button type="button" className="boton-barra" onClick={() => input.current?.click()} style={{ backgroundColor: '#6d28d9', color: '#fff', borderColor: '#6d28d9' }}>
-                <FileStack size={15} /> Elegir Word (.docx)
-              </button>
+              <p style={{ margin: '8px 0 12px', color: theme.textPrimary, fontWeight: 600 }}>Arrastra aquí los Word o una carpeta, o elígelos</p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
+                <button type="button" className="boton-barra" onClick={() => input.current?.click()} style={{ backgroundColor: '#6d28d9', color: '#fff', borderColor: '#6d28d9' }}>
+                  <FileStack size={15} /> Elegir Word (.docx)
+                </button>
+                <button type="button" className="boton-barra boton-carpeta" onClick={() => inputCarpeta.current?.click()} style={{ backgroundColor: theme.cardBg, color: theme.textPrimary, borderColor: theme.border }}>
+                  <FolderOpen size={15} /> Elegir carpeta
+                </button>
+              </div>
               <input ref={input} type="file" accept=".docx" multiple hidden onChange={(e) => subir(e.target.files)} />
+              <input ref={inputCarpeta} type="file" multiple hidden webkitdirectory="" directory="" onChange={(e) => subir(e.target.files)} />
+              <p style={{ margin: '10px 0 0', fontSize: '12px', color: theme.textSecondary }}>De una carpeta se toman todos los Word (.docx), también los de sus subcarpetas.</p>
             </>
           )}
         </div>
@@ -95,7 +140,7 @@ export default function TabTestimonios() {
             <input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} style={{ marginTop: 2 }} />
             <span>
               <b>Actualizar los que estén en el sistema</b>
-              <span style={{ color: theme.textSecondary }}> · si un Word es de un expediente del sistema (por su marca o por el nombre del acreditado), ese Word queda como el Word de su expediente; así sus descargas de Folios y Testimonio salen de él, sin duplicar nada.</span>
+              <span style={{ color: theme.textSecondary }}> · si un Word es de un expediente del sistema (por su marca o por el nombre del acreditado), su Word del sistema se vuelve a generar con la plantilla actual (la más reciente), sin duplicar nada. Si tenía un Word subido, se deja de usar.</span>
             </span>
           </label>
         )}
@@ -122,7 +167,7 @@ export default function TabTestimonios() {
                   {r.expediente && (
                     <span style={{ display: 'block', color: theme.textSecondary }}>
                       Expediente del sistema: {r.expediente.nombre}{r.expediente.credito ? ` (crédito ${r.expediente.credito})` : ''} · {POR[r.por] || r.por}
-                      {r.actualizado ? ' · quedó como el Word de ese expediente.' : ' · no se cambió en el sistema.'}
+                      {r.actualizado ? ' · su Word del sistema quedó con la plantilla actual.' : ' · no se cambió en el sistema.'}
                     </span>
                   )}
                   {r.varios && <span style={{ display: 'block', color: '#b45309' }}>Hay {r.varios.length} expedientes con ese nombre: se convirtió, pero no se cambió ninguno en el sistema.</span>}

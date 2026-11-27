@@ -290,7 +290,7 @@ export default function TabComplementarios() {
               <FileText size={18} color={theme.accent} />
               <div style={{ flex: '1 1 260px', fontSize: '13px', color: theme.textPrimary }}>
                 <b>¿Tienes Word hechos fuera del sistema?</b>
-                <span style={{ color: theme.textSecondary }}> Súbelos aquí: cada uno se busca en este Excel por su número de crédito (o su nombre) y se le llenan EXP., escritura, volumen y fecha. Te los regresa en un ZIP, y si el Word es de un expediente que está en el sistema, <b>también se actualiza ese expediente</b> (ese Word queda como el suyo).</span>
+                <span style={{ color: theme.textSecondary }}> Súbelos aquí: cada uno se busca en este Excel por su número de crédito (o su nombre) y se le llenan EXP., escritura, volumen y fecha. Te los regresa en un ZIP, y si el Word es de un expediente que está en el sistema, <b>también se actualiza ese expediente</b> (recibe los datos y su Word queda con la plantilla actual).</span>
               </div>
               <button type="button" className="boton-barra boton-subir-words" disabled={subiendoWords} onClick={() => inputWords.current?.click()}
                 style={{ backgroundColor: theme.cardBg, color: theme.textPrimary, borderColor: theme.border }}>

@@ -2095,6 +2095,35 @@ def plantilla_cambio(datos: Dict[str, Any]) -> bool:
     return bool(actual and actual != version)
 
 
+def usar_plantilla_actual(db: Session, expediente, usuario: str, motivo: str):
+    """El expediente deja de usar el Word subido (si tenía) y su Word se vuelve a generar con la plantilla actual."""
+    datos = expediente.datos_extraidos or {}
+    plantilla = datos.get("plantilla_seleccionada") or datos.get("plantilla") or "plantilla_manera2.docx"
+    quitado = completar.quitar_word_subido(db, expediente.id, usuario, motivo)
+    regenerar_word_expediente(expediente, {"datos": {}, "plantilla": plantilla, "plantilla_actual": True}, db)
+    kpis.registrar(usuario, "actualizar_plantilla", expediente.id, expediente.numero_credito, plantilla=plantilla,
+                   de=datos.get("_plantilla_version"), version=(expediente.datos_extraidos or {}).get("_plantilla_version"),
+                   word_subido_quitado=quitado)
+    return quitado
+
+
+@app.post("/api/expedientes/{expediente_id}/usar-plantilla")
+def volver_a_la_plantilla(expediente_id: str, db: Session = Depends(get_db), sesion: dict = Depends(require_user)):
+    """«Volver a la plantilla»: deja de usar el Word subido y regenera el Word con la plantilla actual (datos y estado igual)."""
+    exp = obtener_expediente_autorizado(db, expediente_id, sesion)
+    try:
+        usar_plantilla_actual(db, exp, sesion["username"], "Se pidió volver a la plantilla actual")
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"No se pudo volver a la plantilla: {e}")
+    db.refresh(exp)
+    fila = renglon_historial(exp)
+    fila["word_subido"] = False
+    return {"status": "exito", "expediente": fila}
+
+
 @app.post("/api/expedientes/actualizar-plantilla")
 def actualizar_a_plantilla_actual(
     payload: Dict[str, Any] = Body(...),

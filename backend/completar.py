@@ -80,6 +80,7 @@ def quitar_word_subido(db: Session, expediente_id: Any, usuario: str, motivo: st
         return False
     db.delete(ws)
     db.add(models.Actividad(username=usuario, tipo="word_subido_quitado", expediente_id=str(expediente_id), detalle={"motivo": motivo}))
+    db.flush()  # la sesión no hace autoflush: sin esto, quien pregunte después todavía lo vería
     return True
 
 

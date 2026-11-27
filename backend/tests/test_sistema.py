@@ -947,7 +947,7 @@ _j = _r.json()
 chk("complementarios: el Word de un expediente del sistema también lo actualiza", _j["resultados"][0].get("en_sistema") is True
     and _j["resultados"][0].get("expediente_id") == _ids_s, _r.text[:400])
 _fs = next(h for h in c_cm.get("/api/expedientes", headers=_hc).json() if h["id"] == _ids_s)
-chk("complementarios: su expediente queda con los datos y con ese Word", _fs["datos_extraidos"].get("comp_expediente") == "8940-2026" and _fs.get("word_subido") is True, _fs["datos_extraidos"].get("comp_expediente"))
+chk("complementarios: su expediente queda con los datos y con la plantilla actual (no con el Word subido)", _fs["datos_extraidos"].get("comp_expediente") == "8940-2026" and _fs.get("word_subido") is False, _fs["datos_extraidos"].get("comp_expediente"))
 chk("complementarios: el Word del sistema trae los datos", "EXP. 8940-2026" in texto_word(c_cm.post(f"/api/expedientes/{_ids_s}/generar-word", headers=_hc, json={}).content))
 
 # --- Convertir a Testimonios ---
@@ -1127,6 +1127,15 @@ _j = _r.json()
 chk("actualizar plantilla: se regenera con la actual, sin cambiar su estado", _r.status_code == 200 and len(_j["actualizados"]) == 1
     and _j["actualizados"][0]["plantilla_cambio"] is False and _j["actualizados"][0]["estado"] == "REVISADO", _r.text[:300])
 chk("actualizar plantilla: el que tiene Word subido no se toca", any(o["id"] == _ids_s for o in _j["omitidos"]), _j["omitidos"])
+
+# --- «Volver a la plantilla»: el expediente deja de usar el Word subido ---
+_wv = c_cm.post(f"/api/expedientes/{_ids[2]}/generar-word", headers=_hc, json={}).content
+_dv = docx.Document(io.BytesIO(_wv)); _dv.add_paragraph("CAMBIO A MANO"); _bv = io.BytesIO(); _dv.save(_bv)
+c_cm.post("/api/completar/words", headers=_hc, files=[("files", ("a_mano.docx", _bv.getvalue()))])
+chk("volver a la plantilla: antes descarga el Word subido", "CAMBIO A MANO" in texto_word(c_cm.post(f"/api/expedientes/{_ids[2]}/generar-word", headers=_hc, json={}).content))
+_r = c_cm.post(f"/api/expedientes/{_ids[2]}/usar-plantilla", headers=_hc)
+chk("volver a la plantilla: deja de usar el Word subido", _r.status_code == 200 and _r.json()["expediente"]["word_subido"] is False
+    and "CAMBIO A MANO" not in texto_word(c_cm.post(f"/api/expedientes/{_ids[2]}/generar-word", headers=_hc, json={}).content), _r.text[:200])
 
 print()
 if FALLAS:

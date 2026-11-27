@@ -3,8 +3,8 @@ Convertir a Testimonios: se suben Word (hechos fuera del sistema, o descargados 
 regresan con el formato de testimonio (el de la macro de la notaría, ver folios.py) en un ZIP.
 
 Si el Word es de un expediente que está en el sistema (por la marca que el sistema pone en sus Word, o por el
-nombre del acreditado), ese Word queda como el Word de su expediente (igual que en «Completar con cartas»):
-así, lo que se descargue del sistema después (Folios y Testimonio) sale de ese mismo Word, sin duplicar nada.
+nombre del acreditado), su Word del sistema se vuelve a generar con la plantilla actual (la más reciente), sin
+duplicar nada: lo que se descargue después del sistema (Folios y Testimonio) sale siempre de la plantilla actual.
 """
 import hashlib
 import io
@@ -119,17 +119,14 @@ async def convertir(files: List[UploadFile] = File(...), actualizar: bool = Form
             if exp is not None:
                 res["expediente"] = completar._resumen_exp(exp)
                 if puede_actualizar:
-                    ws = completar.word_subido(db, exp.id)
-                    if ws is None:
-                        ws = models.WordSubido(expediente_id=str(exp.id))
-                        db.add(ws)
-                    ws.nombre, ws.contenido, ws.huella = nombre, contenido, hashlib.sha256(contenido).hexdigest()
-                    ws.subido_por, ws.subido_en = usuario["username"], datetime.now(timezone.utc)
-                    ws.con_carta = completar.tiene_carta(exp.datos_extraidos or {})
-                    db.add(models.Actividad(username=usuario["username"], tipo="word_subido", expediente_id=str(exp.id),
-                                            numero_credito=exp.numero_credito, detalle={"archivo": nombre, "por": res.get("por"), "origen": "Convertir a Testimonios"}))
-                    db.commit()
-                    res["actualizado"] = True
+                    # Su Word del sistema queda con la plantilla actual (la más reciente); si tenía un Word subido, se deja de usar
+                    from main import usar_plantilla_actual
+                    try:
+                        usar_plantilla_actual(db, exp, usuario["username"], f"Convertir a Testimonios ({nombre}): queda con la plantilla actual")
+                        res["actualizado"] = True
+                    except Exception as e:
+                        db.rollback()
+                        res["detalle"] = f"Se convirtió, pero no se pudo actualizar su Word en el sistema: {getattr(e, 'detail', None) or e}"
             resultados.append(res)
     n = sum(1 for r in resultados if r["estado"] == "convertido")
     kpis.registrar(usuario["username"], "testimonios", None, None, words=len(resultados), convertidos=n,

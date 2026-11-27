@@ -159,6 +159,24 @@ export default function TabHistorial() {
       setActualizando(null);
     }
   };
+  // «Word subido» → el expediente deja de usar ese Word y vuelve a la plantilla actual del sistema
+  const volverAPlantilla = async (item) => {
+    if (!(await confirmar(
+      `«${item.acreditado || 'Este expediente'}» usa el Word que subió el personal. Se volverá a generar con la plantilla actual del sistema y ese Word se deja de usar (se pierden los cambios hechos a mano en él). Sus datos y su estado no cambian.`,
+      { titulo: 'Volver a la plantilla', textoConfirmar: 'Volver a la plantilla' },
+    ))) return;
+    setActualizando({ hechos: 0, total: 1 });
+    try {
+      const r = await api.post(`/expedientes/${idDe(item)}/usar-plantilla`, {}, { timeout: 0 });
+      const fila = r.data?.expediente;
+      if (fila) setHistorial((prev) => prev.map((h) => (String(idDe(h)) === String(fila.id) ? { ...h, ...fila } : h)));
+      avisar.exito('Listo: ya usa la plantilla actual.');
+    } catch (err) {
+      avisar.error(err.response?.data?.detail || 'No se pudo volver a la plantilla.');
+    } finally {
+      setActualizando(null);
+    }
+  };
   const nombreDueno = (u) => (usuariosLista || []).find((x) => x.username === u)?.nombre_mostrar || u;
   const marcarVarios = async (estado) => {
     if (await cambiarEstado(marcadosIds, estado)) quitarMarcas();
@@ -470,9 +488,10 @@ export default function TabHistorial() {
                                 </button>
                               )}
                               {item.word_subido && (
-                                <span className="chip-plantilla-cambio chip-word-subido" title="Se descarga el Word que subió el personal (Datos complementarios → Completar con cartas). Si se editan sus datos, se vuelve a la plantilla.">
+                                <button type="button" className="chip-plantilla-cambio chip-word-subido" disabled={!!actualizando} onClick={() => volverAPlantilla(item)}
+                                  title="Se descarga el Word que subió el personal. Clic para volver a la plantilla actual del sistema.">
                                   <FileText size={11} /> Word subido
-                                </span>
+                                </button>
                               )}
                             </td>
                             <td data-etiqueta="Crédito" style={{ padding: '12px', color: theme.textSecondary }}>{numCred}</td>

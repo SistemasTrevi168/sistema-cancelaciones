@@ -342,28 +342,16 @@ def abrir(excel_id: str, db: Session = Depends(get_db), usuario: dict = Depends(
 
 
 def llenar_expediente(db: Session, expediente, datos: Dict[str, str], usuario: str, origen: str) -> Dict[str, Any]:
-    """Guarda los datos complementarios en el expediente y vuelve a generar su Word (con la plantilla actual). No cambia su estado."""
-    from main import regenerar_word_expediente, diferencias, limpiar_datos_para_plantilla  # aquí para no importar main al cargar
+    """
+    Guarda los datos complementarios en el expediente y vuelve a generar su Word con la plantilla ACTUAL (la más reciente).
+    Si tenía un Word subido por el personal, se deja de usar: el Word queda siempre con la plantilla del sistema. No cambia su estado.
+    """
+    from main import regenerar_word_expediente, diferencias  # aquí para no importar main al cargar
     import completar
     anteriores = dict(expediente.datos_extraidos or {})
     plantilla = anteriores.get("plantilla_seleccionada") or anteriores.get("plantilla") or "plantilla_manera2.docx"
-    ws = completar.word_subido(db, expediente.id)
-    if ws is not None:
-        # El personal subió su propio Word: los datos complementarios se escriben en ese Word (no se regenera)
-        num = anteriores.get("numero_credito") or expediente.numero_credito
-        finales = limpiar_datos_para_plantilla({**anteriores, **dict(datos)}, num)
-        for k in ("plantilla_seleccionada", "_plantilla_version", "_coacreditados"):
-            if anteriores.get(k) is not None:
-                finales[k] = anteriores[k]
-        ctx = services.contexto_complementario({**finales, **dict(datos)})
-        ctx = {k: (v if str(v).strip() else "") for k, v in ctx.items()}
-        lleno, _ = llenar_word(ws.contenido, ctx)
-        ws.contenido, ws.huella = lleno, hashlib.sha256(lleno).hexdigest()
-        expediente.datos_extraidos = finales
-        flag_modified(expediente, "datos_extraidos")
-        db.commit()
-    else:
-        regenerar_word_expediente(expediente, {"datos": dict(datos), "plantilla": plantilla, "plantilla_actual": True}, db)
+    completar.quitar_word_subido(db, expediente.id, usuario, f"Se llenaron sus datos complementarios ({origen}): queda con la plantilla actual")
+    regenerar_word_expediente(expediente, {"datos": dict(datos), "plantilla": plantilla, "plantilla_actual": True}, db)
     cambios = diferencias(anteriores, expediente.datos_extraidos or {})
     kpis.registrar(usuario, "complementarios", expediente.id, expediente.numero_credito, origen=origen, cambios=cambios, plantilla=plantilla)
     return cambios
@@ -642,20 +630,13 @@ async def llenar_words(excel_id: str, files: List[UploadFile] = File(...), fecha
                 exp = None
             if exp is not None:
                 try:
-                    # Su Word queda como el Word del expediente y se le escriben los datos del Excel (no se crea otro)
-                    ws = completar.word_subido(db, exp.id)
-                    if ws is None:
-                        ws = models.WordSubido(expediente_id=str(exp.id))
-                        db.add(ws)
-                    ws.nombre, ws.contenido, ws.huella = nombre[:200], contenido, hashlib.sha256(contenido).hexdigest()
-                    ws.subido_por, ws.subido_en = usuario["username"], datetime.now(timezone.utc)
-                    ws.con_carta = completar.tiene_carta(exp.datos_extraidos or {})
-                    db.commit()
+                    # Su expediente recibe los datos del Excel y su Word se vuelve a generar con la plantilla actual
+                    # (el Word que subieron solo se llena para el ZIP; no reemplaza al del sistema)
                     llenar_expediente(db, exp, {**_datos_de_fila(f), **services.normalizar_complementarios({"comp_fecha_termino": fecha_termino})},
                                       usuario["username"], origen=f"Word {nombre} con el Excel {x.nombre} (renglón {f.get('n')})")
                     res["en_sistema"] = True
                     res["expediente_id"] = str(exp.id)
-                    res["detalle"] = "También se actualizó en el sistema: este Word queda como el Word de su expediente, ya con los datos."
+                    res["detalle"] = "También se actualizó en el sistema: su expediente ya tiene estos datos y su Word quedó con la plantilla actual."
                 except Exception as e:
                     db.rollback()
                     res["detalle"] = f"Se llenó el Word, pero no se pudo actualizar su expediente en el sistema: {getattr(e, 'detail', None) or e}"

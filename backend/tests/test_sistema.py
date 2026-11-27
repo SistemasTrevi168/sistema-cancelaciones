@@ -1100,6 +1100,9 @@ chk("folios: sin firmas ni notas complementarias", not any("______" in x or "not
     and any("SELLO DE AUTORIZAR" in x for x in _tf) and any("Que leí este instrumento" in x for x in _tf))
 _tn = [p.text for p in docx.Document(io.BytesIO(c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={}).content)).paragraphs]
 chk("folios: el Word normal sigue con sus firmas", any("______" in x for x in _tn))
+_szf = {r.font.size.pt for p in _df.paragraphs for r in p.runs if r.text.strip() and r.font.size}
+_szn = {r.font.size.pt for p in docx.Document(io.BytesIO(c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={"plantilla_actual": True}).content)).paragraphs for r in p.runs if r.text.strip() and r.font.size}
+chk("letra: Folios en 9 y Testimonio en 7 (su encabezado en 9)", _szn == {9.0} and _szf == {7.0} and 'w:val="18"' in _sf.header._element.xml, (_szn, _szf))
 _z = c_cm.post("/api/expedientes/descargar-zip", headers=_hc, json=[_ids[1]])
 with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
     _nn = _zz.namelist()
@@ -1107,6 +1110,23 @@ chk("folios: el ZIP trae los dos Word", len(_nn) == 2 and any(n.endswith("_TESTI
 _z = c_cm.post("/api/expedientes/descargar-zip?folios=false", headers=_hc, json=[_ids[1]])
 with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
     chk("folios: el ZIP sin folios solo trae el normal", len(_zz.namelist()) == 1)
+
+# --- Actualizar a la plantilla actual (los que se generaron con una versión anterior) ---
+from database import SessionLocal as _SL  # noqa: E402
+import models as _mo  # noqa: E402
+_idv = _ids[1]
+c_cm.put(f"/api/expedientes/{_idv}/estado", headers=_hc, json={"estado": "REVISADO"})
+_s = _SL(); _e = _s.query(_mo.Expediente).filter(_mo.Expediente.id == uuid.UUID(_idv)).first()
+_e.datos_extraidos = {**(_e.datos_extraidos or {}), "_plantilla_version": "version_vieja"}
+from sqlalchemy.orm.attributes import flag_modified as _fm  # noqa: E402
+_fm(_e, "datos_extraidos"); _s.commit(); _s.close()
+_fila = next(h for h in c_cm.get("/api/expedientes", headers=_hc).json() if h["id"] == _idv)
+chk("plantilla vieja: se marca «Plantilla actualizada»", _fila["plantilla_cambio"] is True)
+_r = c_cm.post("/api/expedientes/actualizar-plantilla", headers=_hc, json={"ids": [_idv, _ids_s]})
+_j = _r.json()
+chk("actualizar plantilla: se regenera con la actual, sin cambiar su estado", _r.status_code == 200 and len(_j["actualizados"]) == 1
+    and _j["actualizados"][0]["plantilla_cambio"] is False and _j["actualizados"][0]["estado"] == "REVISADO", _r.text[:300])
+chk("actualizar plantilla: el que tiene Word subido no se toca", any(o["id"] == _ids_s for o in _j["omitidos"]), _j["omitidos"])
 
 print()
 if FALLAS:

@@ -897,7 +897,9 @@ def limpiar_datos_para_plantilla(datos_origen: Dict[str, Any], num_credito_fallb
 
 # Mejoras que se han hecho a las plantillas del repositorio (cada una deja una marca en el documento):
 # datos complementarios, fecha de término y el formato para imprimir en folio (guiones con tope en el margen)
-_MARCAS_PLANTILLA = ("escritura_letras", "firma_dia", 'w:pos="9121"')
+# Mejoras que traen las plantillas del repositorio (si una copia subida antes no las tiene, se queda la del repositorio):
+# datos complementarios, fecha de término, formato para folio (guiones a 9121) y letra 9 (sz 18) en el Word de Folios
+_MARCAS_PLANTILLA = ("escritura_letras", "firma_dia", 'w:pos="9121"', '<w:sz w:val="18"/>')
 
 
 def _marcas_plantilla(origen) -> set:
@@ -2091,6 +2093,47 @@ def plantilla_cambio(datos: Dict[str, Any]) -> bool:
     nombre = datos.get("plantilla_seleccionada") or datos.get("plantilla")
     actual = versiones.huella(resolver_ruta_plantilla(nombre))
     return bool(actual and actual != version)
+
+
+@app.post("/api/expedientes/actualizar-plantilla")
+def actualizar_a_plantilla_actual(
+    payload: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    sesion: dict = Depends(require_user),
+):
+    """
+    Vuelve a generar el Word de los expedientes que se hicieron con una versión anterior de su plantilla, con la
+    versión actual (p. ej. la de letra 9). No cambia sus datos ni su estado. payload: {"ids": [...]} (hasta 50 por vez).
+    Los que tienen un Word subido por el personal no se tocan (se perderían sus cambios a mano).
+    """
+    actualizados, omitidos, errores = [], [], []
+    for eid in (payload.get("ids") or [])[:50]:
+        try:
+            exp = obtener_expediente_autorizado(db, eid, sesion)
+        except HTTPException:
+            errores.append({"id": str(eid), "error": "No encontrado o sin acceso"})
+            continue
+        datos = exp.datos_extraidos or {}
+        if not plantilla_cambio(datos):
+            omitidos.append({"id": str(exp.id), "motivo": "ya_actual"})
+            continue
+        if completar.word_subido(db, exp.id) is not None:
+            omitidos.append({"id": str(exp.id), "motivo": "word_subido"})
+            continue
+        plantilla = datos.get("plantilla_seleccionada") or datos.get("plantilla") or "plantilla_manera2.docx"
+        version_antes = datos.get("_plantilla_version")
+        try:
+            regenerar_word_expediente(exp, {"datos": {}, "plantilla": plantilla, "plantilla_actual": True}, db)
+        except Exception as e:
+            db.rollback()
+            errores.append({"id": str(exp.id), "error": getattr(e, "detail", None) or str(e)})
+            continue
+        kpis.registrar(sesion["username"], "actualizar_plantilla", exp.id, exp.numero_credito, plantilla=plantilla,
+                       de=version_antes, version=(exp.datos_extraidos or {}).get("_plantilla_version"))
+        fila = renglon_historial(exp)
+        fila["word_subido"] = False
+        actualizados.append(fila)
+    return {"actualizados": actualizados, "omitidos": omitidos, "errores": errores}
 
 
 # --- CRÉDITOS REPETIDOS: avisar antes de guardar si ese crédito ya se procesó ---

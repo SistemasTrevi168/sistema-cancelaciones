@@ -4087,3 +4087,9 @@ button.chip-filtro-lote.activo { box-shadow: 0 0 0 2px currentColor; }
 /* Mi Historial (administradores): ver «Míos» o «De todos» */
 .historial-de-quien { display: inline-flex; border: 1px solid; border-radius: 10px; padding: 3px; gap: 3px; }
 .historial-de-quien button { border: 0; background: transparent; border-radius: 7px; padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+
+/* «Plantilla actualizada»: clic para pasar el expediente a la plantilla actual */
+button.chip-plantilla-cambio { font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+button.chip-plantilla-cambio:disabled { cursor: default; opacity: .7; }
+button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
+.tema-oscuro .boton-actualizar-plantillas { background: #422006 !important; color: #fcd34d !important; border-color: #854d0e !important; }

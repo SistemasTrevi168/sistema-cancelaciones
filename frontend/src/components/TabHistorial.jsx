@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { etiquetaCampo, revisarIncidencia } from '../datosFaltantes';
 import { useApp } from '../AppContext';
+import { api } from '../api';
+import { avisar, confirmar } from '../ui/notificaciones';
 import IconoArchivo from './IconoArchivo';
 import EstadoExpediente from './EstadoExpediente';
 import BitacoraExpediente from './BitacoraExpediente';
@@ -40,6 +42,7 @@ export default function TabHistorial() {
     searchQuery,
     historialDeTodos,
     setHistorialDeTodos,
+    setHistorial,
     esAdmin,
     usuariosLista,
     selectedDay,
@@ -128,6 +131,34 @@ export default function TabHistorial() {
   // «Compartidos conmigo»: la misma lista, con los expedientes que otras personas me compartieron
   const enCompartidos = activeTab === 'compartidos';
   const nombresDe = (lista) => (lista || []).map((g) => g.nombre || g.usuario).join(', ');
+  // Expedientes hechos con una versión anterior de su plantilla (p. ej. en letra 7): se pueden pasar a la actual
+  const [actualizando, setActualizando] = useState(null); // {hechos, total}
+  const conPlantillaVieja = (filteredHistorial || []).filter((h) => h.plantilla_cambio && !h.word_subido);
+  const actualizarPlantillas = async (lista, preguntar = true) => {
+    const ids = lista.map((h) => idDe(h));
+    if (!ids.length) return;
+    if (preguntar && !(await confirmar(
+      `Se volverá a generar el Word de ${ids.length} expediente(s) con la versión actual de su plantilla (letra 9 en Folios, etc.). Sus datos y su estado (Generado, Revisado o Entregado) no cambian. Los que tienen un Word subido por el personal no se tocan.`,
+      { titulo: 'Actualizar a la plantilla actual', textoConfirmar: `Actualizar ${ids.length}` },
+    ))) return;
+    let hechos = 0; let errores = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 20) {
+        setActualizando({ hechos: i, total: ids.length });
+        const r = await api.post('/expedientes/actualizar-plantilla', { ids: ids.slice(i, i + 20) }, { timeout: 0 });
+        const nuevos = Object.fromEntries((r.data?.actualizados || []).map((f) => [String(f.id), f]));
+        hechos += Object.keys(nuevos).length;
+        errores += (r.data?.errores || []).length;
+        setHistorial((prev) => prev.map((h) => (nuevos[String(idDe(h))] ? { ...h, ...nuevos[String(idDe(h))] } : h)));
+      }
+      if (errores) avisar.aviso(`Se actualizaron ${hechos}; ${errores} no se pudieron.`);
+      else avisar.exito(`Listo: ${hechos} expediente(s) ya con la plantilla actual.`);
+    } catch (err) {
+      avisar.error(err.response?.data?.detail || 'No se pudieron actualizar.');
+    } finally {
+      setActualizando(null);
+    }
+  };
   const nombreDueno = (u) => (usuariosLista || []).find((x) => x.username === u)?.nombre_mostrar || u;
   const marcarVarios = async (estado) => {
     if (await cambiarEstado(marcadosIds, estado)) quitarMarcas();
@@ -148,6 +179,14 @@ export default function TabHistorial() {
                     <button type="button" className={historialDeTodos ? 'activo' : ''} aria-pressed={historialDeTodos} onClick={() => setHistorialDeTodos(true)}
                       title="Los expedientes de todos los usuarios" style={historialDeTodos ? { backgroundColor: theme.accent, color: '#fff' } : { color: theme.textPrimary }}>De todos</button>
                   </div>
+                )}
+                {conPlantillaVieja.length > 0 && (
+                  <button type="button" className="boton-barra boton-actualizar-plantillas" disabled={!!actualizando} onClick={() => actualizarPlantillas(conPlantillaVieja)}
+                    title="Volver a generar el Word de los que se hicieron con una versión anterior de su plantilla (de los que se ven con los filtros actuales)"
+                    style={{ backgroundColor: '#fffbeb', color: '#a16207', borderColor: '#fcd34d' }}>
+                    {actualizando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <RefreshCw size={15} />}
+                    {actualizando ? ` Actualizando ${actualizando.hechos} de ${actualizando.total}…` : ` Actualizar a la plantilla actual (${conPlantillaVieja.length})`}
+                  </button>
                 )}
                 {!enCompartidos && puedeServidor('documentos') && (
                   <button type="button" className="boton-barra" onClick={() => setModalCompletarPdfs(true)} title="Subir los PDF de expedientes que se guardaron antes (se juntan por número de crédito)"
@@ -424,9 +463,11 @@ export default function TabHistorial() {
                                 </button>
                               )}
                               {item.plantilla_cambio && (
-                                <span className="chip-plantilla-cambio" title="La plantilla cambió después de generar este Word. Se sigue descargando con la versión original; en el historial de cambios puedes descargarlo con la plantilla actual.">
+                                <button type="button" className="chip-plantilla-cambio" disabled={!!actualizando || item.word_subido}
+                                  onClick={() => actualizarPlantillas([item])}
+                                  title={item.word_subido ? 'Usa el Word que subió el personal: no se cambia a la plantilla nueva.' : 'La plantilla cambió después de generar este Word. Se sigue descargando con la versión original. Clic para pasarlo a la plantilla actual.'}>
                                   <RefreshCw size={11} /> Plantilla actualizada
-                                </span>
+                                </button>
                               )}
                               {item.word_subido && (
                                 <span className="chip-plantilla-cambio chip-word-subido" title="Se descarga el Word que subió el personal (Datos complementarios → Completar con cartas). Si se editan sus datos, se vuelve a la plantilla.">

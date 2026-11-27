@@ -2667,6 +2667,7 @@ const cambiarEstado = async (ids, estado) => {
     filterPeriod,
     filteredHistorial,
     historial,
+    setHistorial,
     formData,
     formatLabel,
     handleApplyTemplateToSelected,

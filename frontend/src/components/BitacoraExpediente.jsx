@@ -78,6 +78,7 @@ function describir(e) {
       cambios: d.de || d.a ? { plantilla_seleccionada: [d.de, d.a] } : null, tituloCambios: 'Corrección',
       color: '#0f766e',
     };
+    case 'actualizar_plantilla': return { icono: Wrench, titulo: 'Se pasó a la plantilla actual', sub: d.plantilla ? nombrePlantilla(d.plantilla) : '', color: '#0f766e' };
     case 'word_folios': return { icono: Download, titulo: 'Descargó el Word de testimonio', sub: d.plantilla ? nombrePlantilla(d.plantilla) : '', color: '#0e7490' };
     case 'word_subido': return { icono: FileUp, titulo: 'Subió su Word modificado', sub: [d.archivo, d.carta?.length ? `se le escribió: ${d.carta.join(', ')}` : ''].filter(Boolean).join(' · '), color: '#0891b2' };
     case 'word_subido_quitado': return { icono: Wrench, titulo: 'Se dejó de usar el Word subido', sub: d.motivo || '', color: '#b45309' };

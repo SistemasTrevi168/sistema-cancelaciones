@@ -61,6 +61,17 @@ export default function TabComplementarios() {
     setPagina(1);
   };
 
+  // Los que coinciden por crédito y nombre se actualizan solos en el sistema al subir (o abrir) el Excel
+  const avisarAutomaticos = (data) => {
+    const a = data?.automaticos || {};
+    const ids = (a.llenados || []).map((l) => l.expediente_id);
+    if (ids.length) {
+      setLlenadosAhora((prev) => [...new Set([...prev, ...ids])]);
+      avisar.exito(`Se actualizaron en el sistema ${ids.length} expediente(s) cuyo crédito y nombre coinciden.`);
+    }
+    if (a.errores?.length) avisar.aviso(`${a.errores.length} no se pudieron actualizar solos (${a.errores[0].error}).`);
+  };
+
   const analizar = async (archivo) => {
     if (!archivo) return;
     if (!/\.xlsx?$/i.test(archivo.name)) { avisar.aviso('Elige un archivo de Excel (.xlsx).'); return; }
@@ -71,6 +82,7 @@ export default function TabComplementarios() {
       fd.append('file', archivo);
       const r = await api.post('/complementarios/analizar', fd, { timeout: 0 });
       preparar(r.data);
+      avisarAutomaticos(r.data);
       if (r.data.ya_usado) {
         avisar.aviso(r.data.excel.completo ? 'Este Excel ya se usó completo.' : `Este Excel ya se había subido: quedan ${r.data.excel.pendientes} renglón(es) pendiente(s).`);
       }
@@ -86,7 +98,7 @@ export default function TabComplementarios() {
   const abrir = async (x) => {
     setAnalizando(true);
     setLlenadosAhora([]);
-    try { preparar((await api.get(`/complementarios/${x.id}`)).data); } catch (err) { avisar.error(err.response?.data?.detail || 'No se pudo abrir.'); } finally { setAnalizando(false); }
+    try { const d = (await api.get(`/complementarios/${x.id}`, { timeout: 0 })).data; preparar(d); avisarAutomaticos(d); } catch (err) { avisar.error(err.response?.data?.detail || 'No se pudo abrir.'); } finally { setAnalizando(false); }
   };
 
   const filas = useMemo(() => res?.filas || [], [res]);
@@ -184,7 +196,7 @@ export default function TabComplementarios() {
           <FileSpreadsheet size={22} color={theme.accent} /> Datos complementarios
         </h2>
         <p style={{ margin: 0, fontSize: '13px', color: theme.textSecondary }}>
-          Sube el Excel que llega después (EXP., ESC, VOL. y FECHA). El sistema busca cada renglón por <b>número de crédito</b> y lo comprueba con el <b>nombre del acreditado</b>; luego llena esos datos y vuelve a generar el Word de cada expediente.
+          Sube el Excel que llega después (EXP., ESC, VOL. y FECHA). El sistema busca cada renglón por <b>número de crédito</b> y lo comprueba con el <b>nombre del acreditado</b>. Los que coinciden en los dos <b>se actualizan solos en el sistema</b> (sus datos y su Word); los dudosos se quedan en la lista para que los confirmes.
         </p>
 
         {!res && (
@@ -278,7 +290,7 @@ export default function TabComplementarios() {
               <FileText size={18} color={theme.accent} />
               <div style={{ flex: '1 1 260px', fontSize: '13px', color: theme.textPrimary }}>
                 <b>¿Tienes Word hechos fuera del sistema?</b>
-                <span style={{ color: theme.textSecondary }}> Súbelos aquí: cada uno se busca en este Excel por su número de crédito (o su nombre) y se le llenan EXP., escritura, volumen y fecha. Te los regresa en un ZIP.</span>
+                <span style={{ color: theme.textSecondary }}> Súbelos aquí: cada uno se busca en este Excel por su número de crédito (o su nombre) y se le llenan EXP., escritura, volumen y fecha. Te los regresa en un ZIP, y si el Word es de un expediente que está en el sistema, <b>también se actualiza ese expediente</b> (ese Word queda como el suyo).</span>
               </div>
               <button type="button" className="boton-barra boton-subir-words" disabled={subiendoWords} onClick={() => inputWords.current?.click()}
                 style={{ backgroundColor: theme.cardBg, color: theme.textPrimary, borderColor: theme.border }}>
@@ -304,6 +316,7 @@ export default function TabComplementarios() {
                       <span style={{ color: theme.textPrimary, minWidth: 0, overflowWrap: 'anywhere' }}>
                         <b>{w.archivo}</b>
                         {w.nombre && <> → {w.nombre} (renglón {w.n}{w.por === 'nombre' ? ', por su nombre' : ''})</>}
+                        {w.en_sistema && <span className="chip-dato chip-ok" style={{ marginLeft: 6 }}><CheckCircle2 size={11} /> Actualizado en el sistema</span>}
                         {w.lugares?.length > 0 && <span style={{ color: theme.textSecondary }}> · se llenó: {w.lugares.map((l) => LUGARES[l] || l).join(', ')}</span>}
                         {w.nombre_ok === false && <span style={{ color: '#b45309' }}> · el nombre del Word no coincide igual con el del Excel, revísalo</span>}
                         {w.detalle && <span style={{ display: 'block', color: w.estado === 'llenado' ? theme.textSecondary : '#b45309' }}>{w.detalle}</span>}
@@ -418,7 +431,7 @@ export default function TabComplementarios() {
 
           <div className="complementarios-acciones" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginTop: '14px' }}>
             <span style={{ fontSize: '12px', color: theme.textSecondary, display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 260px' }}>
-              <Info size={14} /> Los que no tienen expediente quedan pendientes: sube su Word arriba, o cuando alguien guarde ese expediente se llena solo.
+              <Info size={14} /> Los que no tienen expediente quedan pendientes: sube su Word arriba, o cuando alguien guarde ese expediente se llena solo. Los «Por revisar» se llenan al marcarlos y dar «Llenar y regenerar».
             </span>
             {llenadosAhora.length > 0 && (
               <button type="button" className="boton-barra" disabled={descargandoZipIds} onClick={() => descargarZipIds(llenadosAhora, 'Datos_complementarios')}

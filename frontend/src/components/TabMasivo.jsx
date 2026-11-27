@@ -465,12 +465,12 @@ export default function TabMasivo() {
                     </button>
                     {guardado ? (
                       <button type="button" className="boton-barra boton-word" onClick={() => handleDownloadWord(res.expediente_id, d, plantillaDe(res))} disabled={descargandoId === res.expediente_id}>
-                        {descargandoId === res.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} DOCX
+                        {descargandoId === res.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Folios
                       </button>
                     ) : null}
                     {guardado ? (
-                      <button type="button" className="boton-barra boton-word boton-folios" title="El segundo Word, con el formato para folios" onClick={() => handleDownloadWord(res.expediente_id, d, plantillaDe(res), { folios: true })} disabled={descargandoId === `${res.expediente_id}:folios`}>
-                        {descargandoId === `${res.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Folios
+                      <button type="button" className="boton-barra boton-word boton-testimonio" title="El segundo Word, con el formato de testimonio" onClick={() => handleDownloadWord(res.expediente_id, d, plantillaDe(res), { testimonio: true })} disabled={descargandoId === `${res.expediente_id}:testimonio`}>
+                        {descargandoId === `${res.expediente_id}:testimonio` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Testimonio
                       </button>
                     ) : (
                       <>

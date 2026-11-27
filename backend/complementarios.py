@@ -242,6 +242,42 @@ def _resumen(x: models.ExcelComplementario) -> Dict[str, Any]:
             "completo": bool(filas) and llenados == len(filas)}
 
 
+def auto_llenar(db: Session, usuario: dict, x: models.ExcelComplementario) -> Dict[str, Any]:
+    """
+    Al subir (o volver a abrir) el Excel se actualizan solos los expedientes del sistema cuyo crédito Y nombre coinciden
+    (y que todavía no tenían datos complementarios). Los que ya tenían exactamente esos datos se marcan como llenados.
+    Los dudosos (nombre distinto, solo por nombre, varios, o ya tenían otros datos) se dejan para confirmarlos a mano.
+    """
+    if compartir.es_revisor(usuario):
+        return {"llenados": [], "errores": []}
+    from main import obtener_expediente_autorizado
+    filas = list(x.filas or [])
+    por_n = {f.get("n"): i for i, f in enumerate(filas)}
+    hechos, errores = [], []
+    for r in cotejar(db, usuario, filas):
+        if r.get("cotejo") not in ("coincide", "ya_lleno") or not r.get("exp"):
+            continue
+        i = por_n.get(r.get("n"))
+        if i is None:
+            continue
+        f = filas[i]
+        try:
+            exp = obtener_expediente_autorizado(db, r["exp"]["id"], usuario)
+            if r["cotejo"] == "coincide":
+                llenar_expediente(db, exp, _datos_de_fila(f), usuario["username"], origen=f"Excel {x.nombre} (renglón {f.get('n')}), al subirlo")
+                hechos.append({"n": f.get("n"), "expediente_id": str(exp.id)})
+            filas[i] = {**f, "estado": "llenado", "expediente_id": str(exp.id), "llenado_por": usuario["username"],
+                        "llenado_en": datetime.now(timezone.utc).isoformat(), "automatico": True}
+        except Exception as e:
+            db.rollback()
+            errores.append({"n": f.get("n"), "error": getattr(e, "detail", None) or str(e)})
+    x = _obtener(db, str(x.id))
+    x.filas = filas
+    flag_modified(x, "filas")
+    db.commit()
+    return {"llenados": hechos, "errores": errores}
+
+
 @router.post("/analizar")
 async def analizar(file: UploadFile = File(...), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     if compartir.es_revisor(usuario):
@@ -267,7 +303,9 @@ async def analizar(file: UploadFile = File(...), db: Session = Depends(get_db), 
         faltan = leido["faltan_columnas"]
     else:
         faltan = []
-    return {"excel": _resumen(previo), "ya_usado": ya_usado, "faltan_columnas": faltan,
+    auto = auto_llenar(db, usuario, previo)
+    previo = _obtener(db, str(previo.id))
+    return {"excel": _resumen(previo), "ya_usado": ya_usado, "faltan_columnas": faltan, "automaticos": auto,
             "filas": cotejar(db, usuario, previo.filas or [])}
 
 
@@ -292,7 +330,10 @@ def _obtener(db: Session, excel_id: str) -> models.ExcelComplementario:
 @router.get("/{excel_id}")
 def abrir(excel_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     x = _obtener(db, excel_id)
-    return {"excel": _resumen(x), "ya_usado": True, "faltan_columnas": [], "filas": cotejar(db, usuario, x.filas or [])}
+    # Los que ya estén en el sistema (p. ej. guardados después de subir el Excel) se actualizan de una vez
+    auto = auto_llenar(db, usuario, x) if any(f.get("estado") != "llenado" for f in (x.filas or [])) else {"llenados": [], "errores": []}
+    x = _obtener(db, excel_id)
+    return {"excel": _resumen(x), "ya_usado": True, "faltan_columnas": [], "automaticos": auto, "filas": cotejar(db, usuario, x.filas or [])}
 
 
 def llenar_expediente(db: Session, expediente, datos: Dict[str, str], usuario: str, origen: str) -> Dict[str, Any]:
@@ -580,16 +621,46 @@ async def llenar_words(excel_id: str, files: List[UploadFile] = File(...), fecha
                 k += 1
             usados.add(salida)
             z.writestr(salida, lleno)
-            en_sistema = con_exp.get(f.get("n"), {}).get("exp")
             res["estado"] = "llenado"
-            if en_sistema:
-                res["en_sistema"] = True
-                res["detalle"] = "Este crédito sí está en el sistema: llénalo también desde la lista para que su Word del sistema quede completo."
-            elif f.get("estado") != "llenado":
+            # ¿Está en el sistema? (por la marca que el sistema pone en sus Word, o porque su crédito y nombre coinciden)
+            exp = None
+            try:
+                import completar
+                from main import obtener_expediente_autorizado
+                marca = completar.marca_de_word(contenido)
+                cot = con_exp.get(f.get("n"), {})
+                if marca:
+                    exp = obtener_expediente_autorizado(db, marca, usuario)
+                elif cot.get("exp") and cot.get("cotejo") in ("coincide", "ya_lleno", "distinto", "llenado"):
+                    exp = obtener_expediente_autorizado(db, cot["exp"]["id"], usuario)
+            except HTTPException:
+                exp = None
+            if exp is not None:
+                try:
+                    # Su Word queda como el Word del expediente y se le escriben los datos del Excel (no se crea otro)
+                    ws = completar.word_subido(db, exp.id)
+                    if ws is None:
+                        ws = models.WordSubido(expediente_id=str(exp.id))
+                        db.add(ws)
+                    ws.nombre, ws.contenido, ws.huella = nombre[:200], contenido, hashlib.sha256(contenido).hexdigest()
+                    ws.subido_por, ws.subido_en = usuario["username"], datetime.now(timezone.utc)
+                    ws.con_carta = completar.tiene_carta(exp.datos_extraidos or {})
+                    db.commit()
+                    llenar_expediente(db, exp, {**_datos_de_fila(f), **services.normalizar_complementarios({"comp_fecha_termino": fecha_termino})},
+                                      usuario["username"], origen=f"Word {nombre} con el Excel {x.nombre} (renglón {f.get('n')})")
+                    res["en_sistema"] = True
+                    res["expediente_id"] = str(exp.id)
+                    res["detalle"] = "También se actualizó en el sistema: este Word queda como el Word de su expediente, ya con los datos."
+                except Exception as e:
+                    db.rollback()
+                    res["detalle"] = f"Se llenó el Word, pero no se pudo actualizar su expediente en el sistema: {getattr(e, 'detail', None) or e}"
+                    exp = None
+            if f.get("estado") != "llenado":
                 for i, ff in enumerate(filas):
                     if ff.get("n") == f.get("n"):
                         filas[i] = {**ff, "estado": "llenado", "word": nombre, "llenado_por": usuario["username"],
-                                    "llenado_en": datetime.now(timezone.utc).isoformat()}
+                                    "llenado_en": datetime.now(timezone.utc).isoformat(),
+                                    **({"expediente_id": str(exp.id)} if exp is not None else {})}
             resultados.append(res)
     x.filas = filas
     flag_modified(x, "filas")

@@ -4062,7 +4062,7 @@ button.chip-filtro-lote.activo { box-shadow: 0 0 0 2px currentColor; }
   .repartir-lista { max-height: none; }
 }
 
-/* ---- Mi Historial: columna «Word» aparte de las acciones (Word de cancelación y Word para folios) ---- */
+/* ---- Mi Historial: columna «Word» aparte de las acciones: «Folios» (el Word normal) y «Testimonio» (formato de la macro) ---- */
 .col-words, .celda-words { border-left: 1px solid var(--borde-ui, #e2e8f0); }
 .words-historial { display: inline-flex; flex-direction: column; gap: 5px; vertical-align: middle; }
 .word-historial {
@@ -4073,10 +4073,10 @@ button.chip-filtro-lote.activo { box-shadow: 0 0 0 2px currentColor; }
 .word-historial:hover:not(:disabled) { filter: brightness(.95); }
 .word-historial:active:not(:disabled) { transform: scale(.98); }
 .word-historial:disabled { opacity: .6; cursor: wait; }
-.word-cancelacion { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-.word-folios { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-.tema-oscuro .word-cancelacion { background: rgba(37, 99, 235, .16); color: #93c5fd; border-color: rgba(147, 197, 253, .35); }
-.tema-oscuro .word-folios { background: rgba(124, 58, 237, .18); color: #c4b5fd; border-color: rgba(196, 181, 253, .35); }
+.word-folios { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.word-testimonio { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.tema-oscuro .word-folios { background: rgba(37, 99, 235, .16); color: #93c5fd; border-color: rgba(147, 197, 253, .35); }
+.tema-oscuro .word-testimonio { background: rgba(124, 58, 237, .18); color: #c4b5fd; border-color: rgba(196, 181, 253, .35); }
 .tema-oscuro button.word-historial:not(:disabled):hover { filter: brightness(1.15); }
 @media (max-width: 768px) {
   .tabla-tarjetas .celda-words { grid-column: 1 / -1; border-left: 0; }

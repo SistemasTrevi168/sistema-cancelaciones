@@ -873,7 +873,10 @@ _buf = io.BytesIO(); _wb.save(_buf); _xls = _buf.getvalue()
 _r = c_cm.post("/api/complementarios/analizar", headers=_hc, files={"file": ("LISTADO_PRUEBA.xlsx", _xls)})
 chk("complementarios: lee el Excel", _r.status_code == 200 and _r.json()["excel"]["total"] == 4 and _r.json()["excel"]["hoja"] == "254", _r.text[:300])
 _f = {x["n"]: x for x in _r.json().get("filas", [])}
-chk("complementarios: crédito y nombre coinciden", _f.get(2, {}).get("cotejo") == "coincide" and _f[2]["exp"]["id"] == _ids[0], _f.get(2))
+chk("complementarios: crédito y nombre coinciden -> se actualiza solo en el sistema", _f.get(2, {}).get("cotejo") == "llenado" and _f[2].get("expediente_id") == _ids[0]
+    and [x["expediente_id"] for x in _r.json()["automaticos"]["llenados"]] == [_ids[0]], _f.get(2))
+_fila0 = next(h for h in c_cm.get("/api/expedientes", headers=_hc).json() if h["id"] == _ids[0])
+chk("complementarios: el expediente del sistema ya trae los datos del Excel", _fila0["datos_extraidos"].get("comp_expediente") == "8920-2026", _fila0["datos_extraidos"].get("comp_expediente"))
 chk("complementarios: crédito sí, nombre no -> revisar", _f.get(3, {}).get("cotejo") == "revisar_nombre", _f.get(3))
 chk("complementarios: solo por nombre", _f.get(4, {}).get("cotejo") == "solo_nombre" and _f[4]["exp"]["id"] == _ids[2], _f.get(4))
 chk("complementarios: sin expediente", _f.get(5, {}).get("cotejo") == "no_encontrado", _f.get(5))
@@ -926,6 +929,39 @@ if _z.status_code == 200:
     _tz = "\n".join(p.text for p in _dz.paragraphs)
 chk("complementarios: el ZIP trae el Word lleno", "INSTRUMENTO NÚMERO DIECIOCHO MIL SEISCIENTOS NOVENTA." in _tz and "EXP. 8930-2026" in _tz
     and "a los cinco días del mes de noviembre" in _tz and "ante mí el día primero del mes de diciembre del año dos mil veintiséis" in _tz, _tz[:300])
+
+# Word de un expediente que SÍ está en el sistema: además del ZIP, se actualiza su expediente (sin duplicar)
+_crs = "18" + str(uuid.uuid4().int)[:8]
+_r = c_cm.post("/api/expedientes/guardar", headers=_hc, json={"expedientes": [{"ref": "s", "datos": dict(DATOS, numero_credito=_crs, nombre_acreditado=f"PEDRO EN SISTEMA {_L}"),
+                                                                             "plantilla": "EDOMEX_AP_H_SOLTERO"}]})
+_ids_s = _r.json()["resultados"][0]["expediente_id"]
+_ws3 = _ox.Workbook(); _h3 = _ws3.active; _h3.title = "254"
+_h3.append(["EXP.", "ESC", "FOLIO ", "VOL.", "FECHA ", "NÚMERO DE CRÉDITO", "NOMBRE DEL ACREDITADO"])
+_h3.append(["8940-2026", 18700, "52/", "191/", _dt.datetime(2026, 11, 6), int(_crs), f"PEDRO OTRO NOMBRE {_L}"])
+_b3 = io.BytesIO(); _ws3.save(_b3)
+_x3 = c_cm.post("/api/complementarios/analizar", headers=_hc, files={"file": (f"sistema_{SUF}.xlsx", _b3.getvalue())}).json()
+chk("complementarios: con el nombre distinto no se actualiza solo", _x3["filas"][0]["cotejo"] == "revisar_nombre" and not _x3["automaticos"]["llenados"], _x3["filas"][0].get("cotejo"))
+_wsys = c_cm.post(f"/api/expedientes/{_ids_s}/generar-word", headers=_hc, json={}).content
+_r = c_cm.post(f"/api/complementarios/{_x3['excel']['id']}/words", headers=_hc, files=[("files", ("Pedro.docx", _wsys))])
+_j = _r.json()
+chk("complementarios: el Word de un expediente del sistema también lo actualiza", _j["resultados"][0].get("en_sistema") is True
+    and _j["resultados"][0].get("expediente_id") == _ids_s, _r.text[:400])
+_fs = next(h for h in c_cm.get("/api/expedientes", headers=_hc).json() if h["id"] == _ids_s)
+chk("complementarios: su expediente queda con los datos y con ese Word", _fs["datos_extraidos"].get("comp_expediente") == "8940-2026" and _fs.get("word_subido") is True, _fs["datos_extraidos"].get("comp_expediente"))
+chk("complementarios: el Word del sistema trae los datos", "EXP. 8940-2026" in texto_word(c_cm.post(f"/api/expedientes/{_ids_s}/generar-word", headers=_hc, json={}).content))
+
+# --- Convertir a Testimonios ---
+_wt = c_cm.post(f"/api/expedientes/{_ids[2]}/generar-word", headers=_hc, json={}).content
+_r = c_cm.post("/api/testimonios/convertir", headers=_hc, files=[("files", ("Juan.docx", _wt)), ("files", ("roto.docx", b"x"))])
+_j = _r.json()
+chk("testimonios: convierte y reconoce el expediente del sistema", _r.status_code == 200 and _j["convertidos"] == 1 and _j["resultados"][0].get("actualizado") is True
+    and _j["resultados"][0]["expediente"]["id"] == _ids[2] and _j["resultados"][1]["estado"] == "error", _r.text[:400])
+_zt = c_cm.get(f"/api/testimonios/zip/{_j['zip']}", headers=_hc)
+with zipfile.ZipFile(io.BytesIO(_zt.content)) as _zz:
+    _dt2 = docx.Document(io.BytesIO(_zz.read("Juan_TESTIMONIO.docx")))
+chk("testimonios: el ZIP trae el Word con formato de testimonio", _dt2.sections[0].left_margin.twips == 1984 and not any("______" in p.text for p in _dt2.paragraphs))
+_r = c_cm.post("/api/testimonios/convertir", headers=_hc, data={"actualizar": "false"}, files=[("files", ("Fuera.docx", open(_tmpw, "rb").read()))])
+chk("testimonios: un Word de fuera del sistema solo se convierte", _r.json()["convertidos"] == 1 and not _r.json()["resultados"][0].get("actualizado"), _r.text[:300])
 
 # --- Plantillas: las mejoras del repositorio no se pierden con una copia subida antes ---
 _mp = main._marcas_plantilla(os.path.join("templates", "EDOMEX_AP_M_SOLTERA.docx"))
@@ -1052,11 +1088,11 @@ _r = c_cm.put(f"/api/expedientes/{_idw}/editar", headers=_hc, json={"datos": dic
 chk("completar: al editar los datos se avisa y se vuelve a la plantilla", _r.json().get("word_subido_quitado") is True
     and "PÁRRAFO AGREGADO POR EL PERSONAL" not in texto_word(c_cm.post(f"/api/expedientes/{_idw}/generar-word", headers=_hc, json={}).content), _r.text[:200])
 
-# --- Segundo Word: formato para folios ---
-_wf = c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={"folios": True})
+# --- Segundo Word: formato de testimonio ---
+_wf = c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={"testimonio": True})
 _df = docx.Document(io.BytesIO(_wf.content))
 _sf = _df.sections[0]
-chk("folios: se descarga el Word para folios", _wf.status_code == 200 and "_FOLIOS" in _wf.headers.get("content-disposition", ""), _wf.headers.get("content-disposition"))
+chk("folios: se descarga el Word para folios", _wf.status_code == 200 and "_TESTIMONIO" in _wf.headers.get("content-disposition", ""), _wf.headers.get("content-disposition"))
 chk("folios: márgenes y encabezado del formato para folios", _sf.left_margin.twips == 1984 and _sf.right_margin.twips == 1984
     and _sf.top_margin.twips == 2551 and _sf.header_distance.twips == 1417 and "PAGE" in _sf.header._element.xml)
 _tf = [p.text for p in _df.paragraphs]
@@ -1067,7 +1103,7 @@ chk("folios: el Word normal sigue con sus firmas", any("______" in x for x in _t
 _z = c_cm.post("/api/expedientes/descargar-zip", headers=_hc, json=[_ids[1]])
 with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
     _nn = _zz.namelist()
-chk("folios: el ZIP trae los dos Word", len(_nn) == 2 and any(n.endswith("_FOLIOS.docx") for n in _nn), _nn)
+chk("folios: el ZIP trae los dos Word", len(_nn) == 2 and any(n.endswith("_TESTIMONIO.docx") for n in _nn), _nn)
 _z = c_cm.post("/api/expedientes/descargar-zip?folios=false", headers=_hc, json=[_ids[1]])
 with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
     chk("folios: el ZIP sin folios solo trae el normal", len(_zz.namelist()) == 1)

@@ -32,6 +32,7 @@ import TabUsuarios from './components/TabUsuarios';
 import TabKpis from './components/TabKpis';
 import TabRegistroCompartidos from './components/TabRegistroCompartidos';
 import TabRepartir from './components/TabRepartir';
+import TabTestimonios from './components/TabTestimonios';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
 import NavegacionMovil from './components/NavegacionMovil';
@@ -1802,13 +1803,13 @@ const handleDownloadWord = async (expedienteId, datosParam = null, plantillaPara
       if (faltan.length > 0 && !(await confirmar(mensajeFaltantes(faltan), { titulo: 'Faltan datos', textoConfirmar: 'Generar de todas formas' }))) return;
     }
 
-    // folios: el segundo Word (formato para folios / testimonio)
-    setDescargandoId(opciones.folios ? `${idReal}:folios` : idReal);
+    // testimonio: el segundo Word (formato de testimonio, el de la macro). El normal se llama «Folios».
+    setDescargandoId(opciones.testimonio ? `${idReal}:testimonio` : idReal);
     const response = await api.post(
       `/expedientes/${idReal}/generar-word`,
       {
         ...(plantillaUsar ? { plantilla: plantillaUsar } : {}),
-        ...(opciones.folios ? { folios: true } : {}),
+        ...(opciones.testimonio ? { testimonio: true } : {}),
         datos: datosParam || datos,
         // true: con la plantilla actual; si no, con la misma versión con la que se generó la primera vez
         plantilla_actual: !!opciones.plantillaActual,
@@ -1827,12 +1828,12 @@ const handleDownloadWord = async (expedienteId, datosParam = null, plantillaPara
     const downloadUrl = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = downloadUrl;
-    a.download = `Cancelacion_Credito_${numeroCredito}${opciones.folios ? '_FOLIOS' : ''}.docx`; // 👈 Aquí usa el número de crédito
+    a.download = `Cancelacion_Credito_${numeroCredito}${opciones.testimonio ? '_TESTIMONIO' : ''}.docx`; // 👈 Aquí usa el número de crédito
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.URL.revokeObjectURL(downloadUrl);
-    avisar.exito(opciones.folios ? `Word para folios del crédito ${numeroCredito} descargado.` : `Word del crédito ${numeroCredito} descargado.`);
+    avisar.exito(opciones.testimonio ? `Word de testimonio del crédito ${numeroCredito} descargado.` : `Word de folios del crédito ${numeroCredito} descargado.`);
     if (opciones.plantillaActual) {
       setHistorial((prev) => prev.map((h) => (String(h.id || h.expediente_id) === String(idReal) ? { ...h, plantilla_cambio: false } : h)));
     }
@@ -2076,7 +2077,7 @@ const handleExcelSubmit = async (e) => {
   // Si un admin tiene algo compartido de antes, también se le muestra.
   const verCompartidos = puedeServidor('compartir') && (!esAdmin || hayCompartidos);
   const abrirCompartir = (opciones) => setModalCompartir(opciones || null);
-  const PESTANAS_OPERADOR = ['single', 'batch', 'manual', 'excel', 'history', 'users', 'kpis', 'templates', 'registro', 'panel', 'repartir'];
+  const PESTANAS_OPERADOR = ['single', 'batch', 'manual', 'excel', 'testimonios', 'history', 'users', 'kpis', 'templates', 'registro', 'panel', 'repartir'];
 
   // Al entrar: ¿le han compartido algo? (para mostrar «Compartidos conmigo» en el menú)
   useEffect(() => {
@@ -2836,6 +2837,7 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'batch' && <TabMasivo />}
               {activeTab === 'manual' && <TabManual />}
               {activeTab === 'excel' && (puedeServidor('datos_complementarios') ? <TabComplementarios /> : <TabExcel />)}
+              {activeTab === 'testimonios' && puedeServidor('testimonios') && <TabTestimonios />}
               {activeTab === 'history' && <TabHistorial />}
               {activeTab === 'compartidos' && <TabHistorial />}
               {activeTab === 'users' && esAdmin && <TabUsuarios />}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BarChart3, ChevronRight, Edit3, FileSpreadsheet, FileText, FolderPlus, History, Inbox, LayoutDashboard, LayoutGrid, LogOut, Moon, Send, Share2, Sun, UserCog, Users, X } from 'lucide-react';
+import { BarChart3, ChevronRight, Edit3, FileSpreadsheet, FileStack, FileText, FolderPlus, History, Inbox, LayoutDashboard, LayoutGrid, LogOut, Moon, Send, Share2, Sun, UserCog, Users, X } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
 import CampanaNotificaciones from './CampanaNotificaciones';
@@ -23,6 +23,7 @@ const MAS = [
   { id: 'compartidos', nombre: 'Compartidos conmigo', detalle: 'Expedientes que otras personas te compartieron', icono: Inbox, compartidos: true },
   { id: 'excel', nombre: 'Datos complementarios', detalle: 'Llenar EXP., escritura, volumen y fecha desde el Excel', icono: FileSpreadsheet, funcion: 'datos_complementarios' },
   { id: 'excel', nombre: 'Carga Excel / Lote', detalle: 'Generar varios expedientes desde un Excel', icono: FileSpreadsheet, sinFuncion: 'datos_complementarios' },
+  { id: 'testimonios', nombre: 'Convertir a Testimonios', detalle: 'Pasar Word al formato de testimonio', icono: FileStack, funcion: 'testimonios' },
   { id: 'panel', nombre: 'Panel de inicio', detalle: 'Cómo va el trabajo del equipo hoy', icono: LayoutDashboard, admin: true, funcion: 'panel_admin' },
   { id: 'kpis', nombre: 'Reportes por Persona', detalle: 'Rendimiento de cada usuario', icono: BarChart3, admin: true },
   { id: 'repartir', nombre: 'Repartir expedientes', detalle: 'Compartir los expedientes de un operador con otras personas', icono: Send, admin: true, funcion: 'compartir_solo_admin' },
@@ -34,6 +35,7 @@ const TITULOS_PESTANA = {
   batch: 'Carga Masiva',
   manual: 'Captura Manual',
   excel: 'Datos complementarios',
+  testimonios: 'Convertir a Testimonios',
   history: 'Mi Historial',
   compartidos: 'Compartidos conmigo',
   kpis: 'Reportes por Persona',

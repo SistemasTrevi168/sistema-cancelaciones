@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BarChart3, Edit3, FileSpreadsheet, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
+  BarChart3, Edit3, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
@@ -185,6 +185,33 @@ export default function Sidebar() {
                 >
                   <FileSpreadsheet size={18} /> {puedeServidor?.('datos_complementarios') ? 'Datos complementarios' : 'Carga Excel / Lote'}
                 </button>
+
+                {puedeServidor?.('testimonios') && (
+                  <button
+                    onClick={() => setActiveTab('testimonios')}
+                    data-tab="testimonios"
+                    aria-current={activeTab === 'testimonios' ? 'page' : undefined}
+                    className="nav-item"
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      color: activeTab === 'testimonios' ? '#fff' : theme.textSecondary,
+                      fontWeight: '600',
+                      fontSize: '14px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      textAlign: 'left',
+                      transition: 'color 0.25s ease', position: 'relative', zIndex: 1
+                    }}
+                  >
+                    <FileStack size={18} /> Convertir a Testimonios
+                  </button>
+                )}
 
                 <button
                   onClick={() => setActiveTab('history')}

@@ -476,19 +476,19 @@ export default function TabHistorial() {
                                   type="button"
                                   onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla)}
                                   disabled={descargandoId === (item.id || item.expediente_id)}
-                                  className="word-historial word-cancelacion" title="Descargar el Word de cancelación (formato de la plantilla)" aria-label={`Descargar el Word de cancelación de ${nombre}`}
+                                  className="word-historial word-folios" title="Descargar el Word de folios (formato de la plantilla)" aria-label={`Descargar el Word de folios de ${nombre}`}
                                 >
                                   {descargandoId === (item.id || item.expediente_id) ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FileText size={14} />}
-                                  <span>Cancelación</span>
+                                  <span>Folios</span>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla, { folios: true })}
-                                  disabled={descargandoId === `${item.id || item.expediente_id}:folios`}
-                                  className="word-historial word-folios" title="Descargar el Word para folios" aria-label={`Descargar el Word para folios de ${nombre}`}
+                                  onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla, { testimonio: true })}
+                                  disabled={descargandoId === `${item.id || item.expediente_id}:testimonio`}
+                                  className="word-historial word-testimonio" title="Descargar el Word de testimonio" aria-label={`Descargar el Word de testimonio de ${nombre}`}
                                 >
-                                  {descargandoId === `${item.id || item.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FileStack size={14} />}
-                                  <span>Folios</span>
+                                  {descargandoId === `${item.id || item.expediente_id}:testimonio` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FileStack size={14} />}
+                                  <span>Testimonio</span>
                                 </button>
                               </div>
                             </td>

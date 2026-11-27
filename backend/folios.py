@@ -1,5 +1,5 @@
 """
-Segundo Word de cada expediente: el formato «para folios» (testimonio).
+Segundo Word de cada expediente: el formato de TESTIMONIO (en el sistema el Word normal se llama «Folios»).
 
 Se arma a partir del Word ya terminado (el de la plantilla o el que subió el personal), con los cambios que hace
 la macro de la notaría (tomados del ejemplo 19155 GARCIA SERRATO ISMAEL):

@@ -111,16 +111,16 @@ export default function EspacioExpediente({
                   disabled={descargando}
                   className="boton-barra boton-word"
                 >
-                  {descargando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Descargar Word
+                  {descargando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Word de folios
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDownloadWord(expedienteId, datos, plantilla, { folios: true })}
-                  disabled={descargandoId === `${expedienteId}:folios`}
-                  className="boton-barra boton-word boton-folios"
-                  title="El segundo Word, con el formato para folios"
+                  onClick={() => handleDownloadWord(expedienteId, datos, plantilla, { testimonio: true })}
+                  disabled={descargandoId === `${expedienteId}:testimonio`}
+                  className="boton-barra boton-word boton-testimonio"
+                  title="El segundo Word, con el formato de testimonio"
                 >
-                  {descargandoId === `${expedienteId}:folios` ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Word para folios
+                  {descargandoId === `${expedienteId}:testimonio` ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Word de testimonio
                 </button>
               </>
             ) : (

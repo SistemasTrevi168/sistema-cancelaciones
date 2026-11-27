@@ -256,10 +256,10 @@ export default function TabManual() {
               <strong>Expediente generado</strong> con la plantilla {nombrePlantilla(generado.plantilla_seleccionada || plantilla)}.
             </div>
             <button type="button" className="boton-barra boton-word" disabled={descargandoId === generado.expediente_id} onClick={() => handleDownloadWord(generado.expediente_id, generado.datos_extraidos, generado.plantilla_seleccionada || plantilla)}>
-              {descargandoId === generado.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Descargar Word
+              {descargandoId === generado.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Word de folios
             </button>
-            <button type="button" className="boton-barra boton-word boton-folios" title="El segundo Word, con el formato para folios" disabled={descargandoId === `${generado.expediente_id}:folios`} onClick={() => handleDownloadWord(generado.expediente_id, generado.datos_extraidos, generado.plantilla_seleccionada || plantilla, { folios: true })}>
-              {descargandoId === `${generado.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Word para folios
+            <button type="button" className="boton-barra boton-word boton-testimonio" title="El segundo Word, con el formato de testimonio" disabled={descargandoId === `${generado.expediente_id}:testimonio`} onClick={() => handleDownloadWord(generado.expediente_id, generado.datos_extraidos, generado.plantilla_seleccionada || plantilla, { testimonio: true })}>
+              {descargandoId === `${generado.expediente_id}:testimonio` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Word de testimonio
             </button>
           </div>
         )}

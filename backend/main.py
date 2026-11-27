@@ -38,6 +38,7 @@ import complementarios
 import subrayados
 import completar
 import folios
+import testimonios
 from auth import require_user, require_admin
 
 # URL directa a PostgreSQL en Railway
@@ -302,7 +303,7 @@ def descargar_zip(
     db: Session = Depends(get_db),
     usuario: dict = Depends(require_user)
 ):
-    """ZIP con el Word de cada expediente y, si no se pide lo contrario (?folios=false), también su Word para folios."""
+    """ZIP con el Word de cada expediente y, si no se pide lo contrario (?folios=false), también su Word de testimonio."""
     os.makedirs(ZIPS_DIR, exist_ok=True)
     # Nombre único por descarga: dos personas descargando a la vez ya no se mezclan
     ruta_zip = os.path.join(ZIPS_DIR, f"Cancelaciones_Lote_{uuid.uuid4().hex}.zip")
@@ -345,10 +346,10 @@ def descargar_zip(
                 if folios_tambien:
                     try:
                         ruta_f = ruta_word_folios(ruta_word)
-                        zipf.write(ruta_f, arcname=nombre_archivo[:-5] + "_FOLIOS.docx")
+                        zipf.write(ruta_f, arcname=nombre_archivo[:-5] + "_TESTIMONIO.docx")
                         os.remove(ruta_f)
                     except Exception as e:
-                        print(f"No se pudo armar el Word para folios de {exp.id}: {e}")
+                        print(f"No se pudo armar el Word de testimonio de {exp.id}: {e}")
 
     kpis.registrar(usuario["username"], "zip", expedientes=len(nombres_usados))
     if background_tasks:
@@ -1001,6 +1002,7 @@ app.include_router(documentos.router)
 app.include_router(complementarios.router)
 app.include_router(subrayados.router)
 app.include_router(completar.router)
+app.include_router(testimonios.router)
 # Guardar los PDF de los expedientes: solo si están las variables del almacenamiento (Backblaze B2 / S3)
 if documentos.configurado() and "documentos" not in auth.FUNCIONES:
     auth.FUNCIONES.append("documentos")
@@ -2036,7 +2038,7 @@ def vista_previa(
 
 
 def ruta_word_folios(ruta_word: str) -> str:
-    """El segundo Word (formato para folios) a partir del Word terminado del expediente."""
+    """El segundo Word (formato de testimonio, el de la macro) a partir del Word terminado del expediente."""
     os.makedirs(GENERADOS_DIR, exist_ok=True)
     salida = os.path.join(GENERADOS_DIR, f"folios_{uuid.uuid4().hex}.docx")
     folios.convertir_a_folios(ruta_word, salida)
@@ -2051,7 +2053,7 @@ def generar_word(
     db: Session = Depends(get_db),
     sesion: dict = Depends(require_user)
 ):
-    """Genera y descarga el Word del expediente. Con {"folios": true} se descarga el segundo Word (formato para folios)."""
+    """Genera y descarga el Word del expediente. Con {"testimonio": true} se descarga el segundo Word (formato de testimonio)."""
     try:
         expediente = obtener_expediente_autorizado(db, expediente_id, sesion)
         ruta_salida, num_credito = regenerar_word_expediente(expediente, datos_payload, db)
@@ -2059,12 +2061,12 @@ def generar_word(
                    "version": (expediente.datos_extraidos or {}).get("_plantilla_version")}
         if getattr(expediente, "_cambios", None):
             detalle["cambios"] = expediente._cambios
-        if (datos_payload or {}).get("folios"):
+        if (datos_payload or {}).get("testimonio") or (datos_payload or {}).get("folios"):
             ruta_f = ruta_word_folios(ruta_salida)
             kpis.registrar(sesion["username"], "word_folios", expediente.id, num_credito, **detalle)
             if background_tasks:
                 background_tasks.add_task(eliminar_archivo_temporal, ruta_f)
-            return FileResponse(path=ruta_f, filename=f"Cancelacion_{num_credito}_FOLIOS.docx",
+            return FileResponse(path=ruta_f, filename=f"Cancelacion_{num_credito}_TESTIMONIO.docx",
                                 media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         kpis.registrar(sesion["username"], "word", expediente.id, num_credito, **detalle)
         

@@ -357,6 +357,7 @@ export default function TabHistorial() {
                         <th className="col-hora" style={{ padding: '12px' }}>Hora</th>
                         <th style={{ padding: '12px' }}>Estado</th>
                         <th style={{ padding: '12px', textAlign: 'right' }}>Acciones</th>
+                        <th className="col-words" style={{ padding: '12px 12px 12px 14px' }}>Word</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -467,20 +468,28 @@ export default function TabHistorial() {
                               >
                                 <History size={15} />
                               </button>
-                              <button
-                                onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla)}
-                                disabled={descargandoId === (item.id || item.expediente_id)}
-                                className="accion-descargar" title="Descargar el Word" aria-label={`Descargar el Word de ${nombre}`} style={{ backgroundColor: theme.subtleBg, color: theme.textPrimary, borderColor: theme.border }}
-                              >
-                                {descargandoId === (item.id || item.expediente_id) ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} <span className="accion-descargar-texto">Descargar</span>
-                              </button>
-                              <button
-                                onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla, { folios: true })}
-                                disabled={descargandoId === `${item.id || item.expediente_id}:folios`}
-                                className="accion-descargar accion-folios" title="Descargar el Word para folios" aria-label={`Descargar el Word para folios de ${nombre}`} style={{ backgroundColor: theme.subtleBg, color: theme.textPrimary, borderColor: theme.border }}
-                              >
-                                {descargandoId === `${item.id || item.expediente_id}:folios` ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} <span className="accion-descargar-texto">Folios</span>
-                              </button>
+                              </div>
+                            </td>
+                            <td className="celda-words" data-etiqueta="Word" style={{ padding: '12px 12px 12px 14px', whiteSpace: 'nowrap' }}>
+                              <div className="words-historial">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla)}
+                                  disabled={descargandoId === (item.id || item.expediente_id)}
+                                  className="word-historial word-cancelacion" title="Descargar el Word de cancelación (formato de la plantilla)" aria-label={`Descargar el Word de cancelación de ${nombre}`}
+                                >
+                                  {descargandoId === (item.id || item.expediente_id) ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FileText size={14} />}
+                                  <span>Cancelación</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla, { folios: true })}
+                                  disabled={descargandoId === `${item.id || item.expediente_id}:folios`}
+                                  className="word-historial word-folios" title="Descargar el Word para folios" aria-label={`Descargar el Word para folios de ${nombre}`}
+                                >
+                                  {descargandoId === `${item.id || item.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FileStack size={14} />}
+                                  <span>Folios</span>
+                                </button>
                               </div>
                             </td>
                           </tr>

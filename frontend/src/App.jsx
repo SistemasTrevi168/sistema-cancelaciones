@@ -314,6 +314,8 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
   // --- 8. ESTADOS - Historial & Filtros Dinámicos ---
   const [historial, setHistorial] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  // Administradores: en Mi Historial pueden ver los expedientes de todos (p. ej. los que se llenaron con el Excel de complementarios)
+  const [historialDeTodos, setHistorialDeTodos] = useState(false);
   const [filtroEstado, setFiltroEstado] = useState('todos'); // todos / GENERADO / REVISADO / ENTREGADO
   const [filterPeriod, setFilterPeriod] = useState('all'); // 'all', 'hoy', 'semana', 'mes', 'anio', 'elegir'
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
@@ -729,8 +731,6 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
   };
 
   const fuenteHistorial = useRef('');
-  // Administradores: en Mi Historial pueden ver los expedientes de todos (p. ej. los que se llenaron con el Excel de complementarios)
-  const [historialDeTodos, setHistorialDeTodos] = useState(false);
   const cargarHistorialUsuario = async (pestana = activeTab) => {
     setCargandoHistorial(true);
     // «Compartidos conmigo» usa la misma tabla que Mi Historial, con otra lista

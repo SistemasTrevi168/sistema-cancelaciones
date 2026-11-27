@@ -1465,10 +1465,12 @@ const handlePreviewExcel = async (file) => {
     const lista = cambios.map((k) => (k === 'plantilla_seleccionada' ? 'Plantilla' : k === 'observaciones' ? 'Observaciones' : etiquetaDe(k)));
     const aviso = ed.estado && ed.estado !== 'GENERADO'
       ? `\n\nEste expediente está «${ESTADO_TXT[ed.estado] || ed.estado}»: al guardar regresa a «Generado», porque su Word cambia.` : '';
+    const avisoWord = ed.wordSubido && cambios.some((k) => k !== 'observaciones')
+      ? '\n\nOjo: este expediente usa el Word que subió el personal. Al guardar estos cambios se vuelve a generar con la PLANTILLA y se dejan de usar los cambios que le hicieron a mano a ese Word.' : '';
     const texto = cambios.length
       ? `Se va a actualizar el expediente de ${ed.nombre} (crédito ${ed.credito || '—'}) con ${cambios.length} cambio(s): ${lista.join(', ')}.`
       : `Se va a actualizar el expediente de ${ed.nombre} (crédito ${ed.credito || '—'}) con los documentos que subiste; los datos quedan igual.`;
-    if (!(await confirmar(texto + aviso, { titulo: 'Guardar cambios', textoConfirmar: 'Guardar cambios' }))) return;
+    if (!(await confirmar(texto + aviso + avisoWord, { titulo: 'Guardar cambios', textoConfirmar: 'Guardar cambios' }))) return;
     setGuardando((g) => ({ ...g, single: true }));
     try {
       const [r] = await guardarEnBase([{
@@ -1480,9 +1482,10 @@ const handlePreviewExcel = async (file) => {
       setExpedienteId(r.expediente_id || ed.id);
       // Lo guardado ahora es la nueva base para comparar
       if (conDocs) guardarPdfs(ed.id, paresSingle().filter(([f]) => f && nuevosDocs.includes(f)));
-      setEdicionSingle((prev) => (prev ? { ...prev, datos: { ...datos }, plantilla: selectedPlantilla, estado: 'GENERADO', guardado: true, pdfGuardados: [...singleFiles] } : prev));
+      const sigueWord = !!r.word_subido;
+      setEdicionSingle((prev) => (prev ? { ...prev, datos: { ...datos }, plantilla: selectedPlantilla, estado: 'GENERADO', guardado: true, pdfGuardados: [...singleFiles], wordSubido: sigueWord } : prev));
       setHistorial((prev) => prev.map((h) => (String(h.id || h.expediente_id) === String(ed.id)
-        ? { ...h, ...(r.datos_extraidos ? { datos_extraidos: r.datos_extraidos } : {}), estado: 'GENERADO' } : h)));
+        ? { ...h, ...(r.datos_extraidos ? { datos_extraidos: r.datos_extraidos } : {}), estado: 'GENERADO', word_subido: sigueWord } : h)));
       plantillasGuardadas.current[String(ed.id)] = selectedPlantilla;
       avisar.exito('Se guardaron los cambios del expediente y su Word se volvió a generar.');
     } catch (err) {
@@ -1799,11 +1802,13 @@ const handleDownloadWord = async (expedienteId, datosParam = null, plantillaPara
       if (faltan.length > 0 && !(await confirmar(mensajeFaltantes(faltan), { titulo: 'Faltan datos', textoConfirmar: 'Generar de todas formas' }))) return;
     }
 
-    setDescargandoId(idReal);
+    // folios: el segundo Word (formato para folios / testimonio)
+    setDescargandoId(opciones.folios ? `${idReal}:folios` : idReal);
     const response = await api.post(
       `/expedientes/${idReal}/generar-word`,
       {
         ...(plantillaUsar ? { plantilla: plantillaUsar } : {}),
+        ...(opciones.folios ? { folios: true } : {}),
         datos: datosParam || datos,
         // true: con la plantilla actual; si no, con la misma versión con la que se generó la primera vez
         plantilla_actual: !!opciones.plantillaActual,
@@ -1822,12 +1827,12 @@ const handleDownloadWord = async (expedienteId, datosParam = null, plantillaPara
     const downloadUrl = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = downloadUrl;
-    a.download = `Cancelacion_Credito_${numeroCredito}.docx`; // 👈 Aquí usa el número de crédito
+    a.download = `Cancelacion_Credito_${numeroCredito}${opciones.folios ? '_FOLIOS' : ''}.docx`; // 👈 Aquí usa el número de crédito
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.URL.revokeObjectURL(downloadUrl);
-    avisar.exito(`Word del crédito ${numeroCredito} descargado.`);
+    avisar.exito(opciones.folios ? `Word para folios del crédito ${numeroCredito} descargado.` : `Word del crédito ${numeroCredito} descargado.`);
     if (opciones.plantillaActual) {
       setHistorial((prev) => prev.map((h) => (String(h.id || h.expediente_id) === String(idReal) ? { ...h, plantilla_cambio: false } : h)));
     }
@@ -2324,6 +2329,8 @@ const cambiarEstado = async (ids, estado) => {
       estado: item.estado || 'GENERADO',
       datos: d,
       plantilla,
+      // El personal subió su propio Word (Datos complementarios → Completar con cartas)
+      wordSubido: !!item.word_subido,
     });
     setSelectedPlantilla(plantilla);
     if (d._coacreditados || esPlantillaCoac(plantilla)) setCoacManual(true);

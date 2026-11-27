@@ -58,7 +58,8 @@ def armar_zip(db: Session) -> bytes:
                                ("plantilla_versiones", models.PlantillaVersion), ("documentos", models.Documento),
                                ("compartidos", models.Compartido),
                                ("excel_complementarios", models.ExcelComplementario),
-                               ("subrayados", models.Subrayado)]:
+                               ("subrayados", models.Subrayado),
+                               ("words_subidos", models.WordSubido)]:
             filas = _tabla(db, modelo)
             resumen["tablas"][nombre] = len(filas)
             z.writestr(f"base/{nombre}.json", json.dumps(filas, ensure_ascii=False, indent=1, default=str))
@@ -75,6 +76,7 @@ def armar_zip(db: Session) -> bytes:
             "plantillas/ -> plantillas Word que había en el servidor\n\n"
             "Los Word de cada expediente se pueden volver a generar con sus datos (expedientes.json)\n"
             "y la versión de plantilla que usaron (plantilla_versiones.json).\n"
+            "Los Word que subió el personal (Completar con cartas) están en words_subidos.json (en base64).\n"
         ))
         z.writestr("resumen.json", json.dumps(resumen, ensure_ascii=False, indent=1))
     return buf.getvalue()

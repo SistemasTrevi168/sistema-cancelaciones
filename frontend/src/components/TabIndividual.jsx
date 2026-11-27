@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle, FileCheck2, FilePlus, Hash, Loader2, PencilLine, Trash2, Upload, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle, FileCheck2, FilePlus, FileText, Hash, Loader2, PencilLine, Trash2, Upload, Users, X } from 'lucide-react';
 import useYaGenerados from '../ui/usarYaGenerados';
 import { esPlantillaCoac } from '../camposExpediente';
 import { useApp } from '../AppContext';
@@ -138,7 +138,11 @@ export default function TabIndividual() {
               <div className="edicion-banda-chips">
                 {edicionSingle.credito && <span className="chip-dato" style={{ borderColor: theme.border, color: theme.textSecondary, backgroundColor: theme.cardBg }}><Hash size={12} /> Crédito {edicionSingle.credito}</span>}
                 <span className="chip-dato" style={{ borderColor: theme.border, color: theme.textSecondary, backgroundColor: theme.cardBg }}>{ESTADO_TXT[edicionSingle.estado] || edicionSingle.estado}</span>
+                {edicionSingle.wordSubido && <span className="chip-dato chip-word-subido" title="Se descarga el Word que subió el personal" style={{ borderColor: theme.border, color: theme.textSecondary, backgroundColor: theme.cardBg }}><FileText size={12} /> Word subido</span>}
               </div>
+              {edicionSingle.wordSubido && (
+                <p className="aviso-word-subido" style={{ color: '#b45309' }}>Este expediente usa el Word que subió el personal. Si cambias sus datos y guardas, se vuelve a generar con la plantilla (se dejan de usar los cambios hechos a mano en ese Word).</p>
+              )}
               {cargandoPdfs && (
                 <p className="edicion-cargando-pdf" style={{ color: theme.accent }}><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Abriendo los PDF guardados de este expediente…</p>
               )}

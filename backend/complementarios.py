@@ -297,10 +297,27 @@ def abrir(excel_id: str, db: Session = Depends(get_db), usuario: dict = Depends(
 
 def llenar_expediente(db: Session, expediente, datos: Dict[str, str], usuario: str, origen: str) -> Dict[str, Any]:
     """Guarda los datos complementarios en el expediente y vuelve a generar su Word (con la plantilla actual). No cambia su estado."""
-    from main import regenerar_word_expediente, diferencias  # aquí para no importar main al cargar
+    from main import regenerar_word_expediente, diferencias, limpiar_datos_para_plantilla  # aquí para no importar main al cargar
+    import completar
     anteriores = dict(expediente.datos_extraidos or {})
     plantilla = anteriores.get("plantilla_seleccionada") or anteriores.get("plantilla") or "plantilla_manera2.docx"
-    regenerar_word_expediente(expediente, {"datos": dict(datos), "plantilla": plantilla, "plantilla_actual": True}, db)
+    ws = completar.word_subido(db, expediente.id)
+    if ws is not None:
+        # El personal subió su propio Word: los datos complementarios se escriben en ese Word (no se regenera)
+        num = anteriores.get("numero_credito") or expediente.numero_credito
+        finales = limpiar_datos_para_plantilla({**anteriores, **dict(datos)}, num)
+        for k in ("plantilla_seleccionada", "_plantilla_version", "_coacreditados"):
+            if anteriores.get(k) is not None:
+                finales[k] = anteriores[k]
+        ctx = services.contexto_complementario({**finales, **dict(datos)})
+        ctx = {k: (v if str(v).strip() else "") for k, v in ctx.items()}
+        lleno, _ = llenar_word(ws.contenido, ctx)
+        ws.contenido, ws.huella = lleno, hashlib.sha256(lleno).hexdigest()
+        expediente.datos_extraidos = finales
+        flag_modified(expediente, "datos_extraidos")
+        db.commit()
+    else:
+        regenerar_word_expediente(expediente, {"datos": dict(datos), "plantilla": plantilla, "plantilla_actual": True}, db)
     cambios = diferencias(anteriores, expediente.datos_extraidos or {})
     kpis.registrar(usuario, "complementarios", expediente.id, expediente.numero_credito, origen=origen, cambios=cambios, plantilla=plantilla)
     return cambios

@@ -104,14 +104,25 @@ export default function EspacioExpediente({
               <Eye size={15} color={previaActiva ? '#fff' : theme.accent} /> Vista previa
             </button>
             {guardado ? (
-              <button
-                type="button"
-                onClick={() => handleDownloadWord(expedienteId, datos, plantilla)}
-                disabled={descargando}
-                className="boton-barra boton-word"
-              >
-                {descargando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Descargar Word
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadWord(expedienteId, datos, plantilla)}
+                  disabled={descargando}
+                  className="boton-barra boton-word"
+                >
+                  {descargando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Descargar Word
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadWord(expedienteId, datos, plantilla, { folios: true })}
+                  disabled={descargandoId === `${expedienteId}:folios`}
+                  className="boton-barra boton-word boton-folios"
+                  title="El segundo Word, con el formato para folios"
+                >
+                  {descargandoId === `${expedienteId}:folios` ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} Word para folios
+                </button>
+              </>
             ) : (
               <button
                 type="button"

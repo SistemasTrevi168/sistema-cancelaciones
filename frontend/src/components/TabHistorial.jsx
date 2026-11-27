@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpDown, CalendarDays, MessageCircle, FileArchive, ChevronLeft, Pencil, ChevronRight, Download, Eye, FileStack, Filter, History, Inbox, ListChecks, Loader2, MessageSquareText, RefreshCw, RotateCcw, Search, Share2, ShieldAlert, Users, X,
+  ArrowUpDown, CalendarDays, MessageCircle, FileArchive, FileText, ChevronLeft, Pencil, ChevronRight, Download, Eye, FileStack, Filter, History, Inbox, ListChecks, Loader2, MessageSquareText, RefreshCw, RotateCcw, Search, Share2, ShieldAlert, Users, X,
 } from 'lucide-react';
 import { etiquetaCampo, revisarIncidencia } from '../datosFaltantes';
 import { useApp } from '../AppContext';
@@ -409,6 +409,11 @@ export default function TabHistorial() {
                                   <RefreshCw size={11} /> Plantilla actualizada
                                 </span>
                               )}
+                              {item.word_subido && (
+                                <span className="chip-plantilla-cambio chip-word-subido" title="Se descarga el Word que subió el personal (Datos complementarios → Completar con cartas). Si se editan sus datos, se vuelve a la plantilla.">
+                                  <FileText size={11} /> Word subido
+                                </span>
+                              )}
                             </td>
                             <td data-etiqueta="Crédito" style={{ padding: '12px', color: theme.textSecondary }}>{numCred}</td>
                             <td style={{ padding: '12px', color: montoStr === '—' ? theme.textSecondary : (isDarkMode ? '#34d399' : '#059669'), fontWeight: 700, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }} data-etiqueta="Monto">{montoStr}</td>
@@ -468,6 +473,13 @@ export default function TabHistorial() {
                                 className="accion-descargar" title="Descargar el Word" aria-label={`Descargar el Word de ${nombre}`} style={{ backgroundColor: theme.subtleBg, color: theme.textPrimary, borderColor: theme.border }}
                               >
                                 {descargandoId === (item.id || item.expediente_id) ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} <span className="accion-descargar-texto">Descargar</span>
+                              </button>
+                              <button
+                                onClick={() => handleDownloadWord(item.id || item.expediente_id, dExtra, dExtra.plantilla_seleccionada || dExtra.plantilla, { folios: true })}
+                                disabled={descargandoId === `${item.id || item.expediente_id}:folios`}
+                                className="accion-descargar accion-folios" title="Descargar el Word para folios" aria-label={`Descargar el Word para folios de ${nombre}`} style={{ backgroundColor: theme.subtleBg, color: theme.textPrimary, borderColor: theme.border }}
+                              >
+                                {descargandoId === `${item.id || item.expediente_id}:folios` ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={17} />} <span className="accion-descargar-texto">Folios</span>
                               </button>
                               </div>
                             </td>

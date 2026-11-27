@@ -467,6 +467,11 @@ export default function TabMasivo() {
                       <button type="button" className="boton-barra boton-word" onClick={() => handleDownloadWord(res.expediente_id, d, plantillaDe(res))} disabled={descargandoId === res.expediente_id}>
                         {descargandoId === res.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} DOCX
                       </button>
+                    ) : null}
+                    {guardado ? (
+                      <button type="button" className="boton-barra boton-word boton-folios" title="El segundo Word, con el formato para folios" onClick={() => handleDownloadWord(res.expediente_id, d, plantillaDe(res), { folios: true })} disabled={descargandoId === `${res.expediente_id}:folios`}>
+                        {descargandoId === `${res.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Folios
+                      </button>
                     ) : (
                       <>
                         <button type="button" className="boton-barra boton-guardar" onClick={() => guardarLote([idx])} disabled={!!guardando[res.ref] || res.leyendo} title="Guardar en la base y generar el Word">

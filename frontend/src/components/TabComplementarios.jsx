@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
 import { avisar, confirmar } from '../ui/notificaciones';
+import PanelCompletarCartas from './PanelCompletarCartas';
 import Selector from './Selector';
 
 // Datos complementarios: el Excel que llega después (EXP., ESC, VOL., FECHA) se coteja con los expedientes
@@ -433,6 +434,7 @@ export default function TabComplementarios() {
         </div>
       )}
 
+      {!res && <PanelCompletarCartas />}
     </div>
   );
 }

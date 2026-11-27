@@ -215,6 +215,41 @@ def romano_a_entero(texto):
     return total or None
 
 
+# ---- Instrumentos privados del INFONAVIT: número con romanos y guiones ("VII-0610-1998-II") ----
+_TOKEN_INSTR = r"(?:[IVXLC]{1,6}|\d{1,6})"
+INSTRUMENTO_ROMANO = re.compile(rf"(?<![A-Z0-9])({_TOKEN_INSTR}(?:\s*[-/]\s*{_TOKEN_INSTR}){{2,5}})(?![A-Z0-9])")
+TEXTO_NOTARIO_INFONAVIT = ("el Instituto del Fondo Nacional de la Vivienda para los Trabajadores con fundamento en el "
+                           "artículo cuarenta y dos de la Ley del Instituto del Fondo Nacional de la Vivienda para los Trabajadores")
+
+
+def numero_instrumento_en_letra(texto):
+    """
+    'VII-0610-1998-II' -> 'siete romano guion cero seiscientos diez guion mil novecientos noventa y ocho guion dos romano'.
+    Cada parte con romanos se dice «… romano»; los ceros a la izquierda se dicen «cero». None si no es de ese tipo
+    (necesita al menos una parte con romanos y una con dígitos).
+    """
+    t = " ".join(str(texto or "").upper().split())
+    m = INSTRUMENTO_ROMANO.search(t)
+    if not m:
+        return None
+    partes = [p for p in re.split(r"\s*[-/]\s*", m.group(1)) if p]
+    if not any(p.isdigit() for p in partes) or not any(not p.isdigit() for p in partes):
+        return None
+    dichas = []
+    for p in partes:
+        if p.isdigit():
+            ceros = len(p) - len(p.lstrip("0"))
+            resto = p.lstrip("0")
+            palabras = ["cero"] * ceros + ([numero_a_palabras_generico(int(resto)).lower()] if resto else [])
+            dichas.append(" ".join(palabras))
+        else:
+            n = romano_a_entero(p)
+            if not n:
+                return None
+            dichas.append(f"{numero_a_palabras_generico(n).lower()} romano")
+    return " guion ".join(" ".join(d.split()) for d in dichas)
+
+
 def cualquier_numero_a_entero(texto):
     """Número con dígitos, con letra o romano."""
     t = str(texto or "").strip()
@@ -1421,6 +1456,36 @@ def contexto_complementario(datos) -> dict:
     return ctx
 
 
+def es_instrumento_privado(numero_escritura, notario):
+    """El instrumento es privado del INFONAVIT cuando su número trae romanos («siete romano guion …»)
+    o cuando, en lugar de notario, lo otorgó el Instituto."""
+    n = str(numero_escritura or "").lower()
+    t = str(notario or "").strip().lower()
+    return (" romano" in n and " guion " in n) or t.startswith("el instituto del fondo nacional de la vivienda")
+
+
+_POR_INSTRUMENTO = re.compile(r"(Por\s+instrumento)(\s+)(?!privado)(n[uú]mero)", re.I)
+
+
+def marcar_instrumento_privado(documento):
+    """«Por instrumento número …» -> «Por instrumento privado número …» (solo en el antecedente del crédito)."""
+    for p in _parrafos(documento):
+        texto = "".join(r.text for r in p.runs)
+        m = _POR_INSTRUMENTO.search(texto)
+        if not m:
+            continue
+        pos = m.end(1)
+        inicio = 0
+        for r in p.runs:
+            fin = inicio + len(r.text)
+            if inicio < pos <= fin:
+                corte = pos - inicio
+                r.text = r.text[:corte] + " privado" + r.text[corte:]
+                return True
+            inicio = fin
+    return False
+
+
 def generar_word_cancelacion(ruta_plantilla, datos, ruta_salida):
     if not os.path.exists(ruta_plantilla):
         ruta_plantilla_alt = os.path.join("templates", "plantilla_manera2.docx")
@@ -1509,6 +1574,11 @@ def generar_word_cancelacion(ruta_plantilla, datos, ruta_salida):
         completar_conyuge_en_documento(doc.docx, context.get("nombre_conyuge"))
     except Exception as e:
         print(f"No se pudo completar el nombre del cónyuge: {e}")
+    try:
+        if es_instrumento_privado(context.get("numero_escritura"), context.get("notario_origen_completo")):
+            marcar_instrumento_privado(doc.docx)
+    except Exception as e:
+        print(f"No se pudo poner «instrumento privado»: {e}")
 
     directorio_salida = os.path.dirname(ruta_salida)
     if directorio_salida:

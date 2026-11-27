@@ -36,6 +36,8 @@ import documentos
 import inmueble as redaccion_inmueble
 import complementarios
 import subrayados
+import completar
+import folios
 from auth import require_user, require_admin
 
 # URL directa a PostgreSQL en Railway
@@ -161,7 +163,11 @@ def asegurar_word(expediente, db: Session) -> Optional[str]:
     Regresa la ruta del Word del expediente. Si el archivo ya no existe
     (por ejemplo, Railway borró el disco al redesplegar), lo vuelve a generar
     a partir de los datos guardados en la base de datos.
+    Si el personal subió su propio Word (Completar con cartas), ese es el que se usa.
     """
+    subido = completar.ruta_word_subido(db, expediente)
+    if subido:
+        return subido
     if expediente.ruta_word_generado and os.path.exists(expediente.ruta_word_generado):
         return expediente.ruta_word_generado
 
@@ -179,6 +185,7 @@ def asegurar_word(expediente, db: Session) -> Optional[str]:
         return None
     if not exito or not os.path.exists(ruta_salida):
         return None
+    completar.marcar_word(ruta_salida, expediente.id)
     expediente.ruta_word_generado = ruta_salida
     db.commit()
     return ruta_salida
@@ -291,9 +298,11 @@ def eliminar_archivo_temporal(ruta: str):
 def descargar_zip(
     expediente_ids: List[Any] = Body(...), 
     background_tasks: BackgroundTasks = None, 
+    folios_tambien: bool = Query(True, alias="folios"),
     db: Session = Depends(get_db),
     usuario: dict = Depends(require_user)
 ):
+    """ZIP con el Word de cada expediente y, si no se pide lo contrario (?folios=false), también su Word para folios."""
     os.makedirs(ZIPS_DIR, exist_ok=True)
     # Nombre único por descarga: dos personas descargando a la vez ya no se mezclan
     ruta_zip = os.path.join(ZIPS_DIR, f"Cancelaciones_Lote_{uuid.uuid4().hex}.zip")
@@ -333,6 +342,13 @@ def descargar_zip(
                     contador += 1
                 nombres_usados.add(nombre_archivo)
                 zipf.write(ruta_word, arcname=nombre_archivo)
+                if folios_tambien:
+                    try:
+                        ruta_f = ruta_word_folios(ruta_word)
+                        zipf.write(ruta_f, arcname=nombre_archivo[:-5] + "_FOLIOS.docx")
+                        os.remove(ruta_f)
+                    except Exception as e:
+                        print(f"No se pudo armar el Word para folios de {exp.id}: {e}")
 
     kpis.registrar(usuario["username"], "zip", expedientes=len(nombres_usados))
     if background_tasks:
@@ -659,6 +675,10 @@ def _fecha_con_letra(valor: str) -> str:
 def _numero_con_letra(valor: str) -> str:
     """Número de escritura con dígitos o romano -> con letra ('6411' -> 'seis mil cuatrocientos once')."""
     v = str(valor or "").strip()
+    # Instrumento privado del INFONAVIT: «VII-0610-1998-II» -> «siete romano guion cero seiscientos diez guion …»
+    privado = services.numero_instrumento_en_letra(v) if re.fullmatch(r"[\sIVXLCivxlc0-9\-/]+", v) else None
+    if privado:
+        return privado
     n = _numero_de_campo(v)
     limpio = (n if n else v).replace(",", "").replace(".", "").strip()
     if re.fullmatch(r"\d{1,7}", limpio):
@@ -980,6 +1000,7 @@ app.include_router(compartir.router)
 app.include_router(documentos.router)
 app.include_router(complementarios.router)
 app.include_router(subrayados.router)
+app.include_router(completar.router)
 # Guardar los PDF de los expedientes: solo si están las variables del almacenamiento (Backblaze B2 / S3)
 if documentos.configurado() and "documentos" not in auth.FUNCIONES:
     auth.FUNCIONES.append("documentos")
@@ -1137,8 +1158,10 @@ def obtener_historial(
     nombres = {u.username: (u.nombre_mostrar or u.username) for u in db.query(models.Usuario).all()} if accesos else {}
     resultado = []
     comentarios = extras.conteo_comentarios(db, [str(e.id) for e in expedientes])
+    subidos = completar.con_word_subido(db, [str(e.id) for e in expedientes])
     for exp in expedientes:
         fila = renglon_historial(exp)
+        fila["word_subido"] = str(exp.id) in subidos
         gente = accesos.get(str(exp.id)) or []
         fila["compartido_con"] = [{"usuario": u, "nombre": nombres.get(u, u)} for u in gente]
         fila["comentarios"] = comentarios.get(str(exp.id), 0)
@@ -1157,8 +1180,10 @@ def expedientes_compartidos_conmigo(db: Session = Depends(get_db), sesion: dict 
     nombres = {u.username: (u.nombre_mostrar or u.username) for u in db.query(models.Usuario).all()}
     resultado = []
     comentarios = extras.conteo_comentarios(db, [str(e.id) for e in expedientes])
+    subidos = completar.con_word_subido(db, [str(e.id) for e in expedientes])
     for exp in expedientes:
         fila = renglon_historial(exp)
+        fila["word_subido"] = str(exp.id) in subidos
         fila["compartido_por"] = nombres.get(exp.usuario_propietario, exp.usuario_propietario)
         fila["comentarios"] = comentarios.get(str(exp.id), 0)
         resultado.append(fila)
@@ -1343,6 +1368,7 @@ def procesar_masivo(
                 db.add(nuevo_expediente)
                 db.commit()
                 db.refresh(nuevo_expediente)
+                completar.marcar_word(ruta_salida, nuevo_expediente.id)
 
                 resultados.append({
                     "id": str(nuevo_expediente.id),
@@ -1722,6 +1748,7 @@ def guardar_expedientes(
                     "datos_extraidos": existente.datos_extraidos,
                     "plantilla_seleccionada": existente.datos_extraidos.get("plantilla_seleccionada"),
                     "actualizado": True,
+                    "word_subido": completar.word_subido(db, existente.id) is not None,
                 })
                 continue
             datos = dict(item.get("datos") or {})
@@ -1832,6 +1859,18 @@ def regenerar_word_expediente(expediente, datos_payload: Optional[Dict[str, Any]
     # Lo que cambió (para el historial de cambios); al guardar por primera vez no aplica
     expediente._cambios = diferencias(datos_anteriores, datos_finales) if version_previa else {}
 
+    # Word subido por el personal: si no cambió nada, ese es el Word; si cambiaron los datos, se vuelve a la plantilla
+    if expediente.id is not None and completar.word_subido(db, expediente.id) is not None:
+        comp_cambio = any(str(datos_anteriores.get(k) or "").strip() != str(datos_finales.get(k) or "").strip()
+                          for k in set(datos_anteriores) | set(datos_finales) if str(k).startswith("comp_"))
+        if not comp_cambio and not {k for k in diferencias(datos_anteriores, datos_finales) if k != "observaciones"}:
+            ruta = completar.ruta_word_subido(db, expediente)
+            if ruta:
+                expediente._cambios = {}
+                return ruta, expediente.numero_credito
+        completar.quitar_word_subido(db, expediente.id, getattr(expediente, "_usuario", None) or expediente.usuario_propietario,
+                                     "Se cambiaron los datos del expediente en el sistema")
+
     ruta_salida = ruta_word_unica(num_credito)
     exito = generar_word_versionado(db, nombre_plantilla, datos_finales, ruta_salida, version=usar_version)
 
@@ -1842,6 +1881,7 @@ def regenerar_word_expediente(expediente, datos_payload: Optional[Dict[str, Any]
     expediente.numero_credito = num_credito
     flag_modified(expediente, "datos_extraidos")
 
+    completar.marcar_word(ruta_salida, expediente.id)
     reemplazar_word_anterior(expediente.ruta_word_generado, ruta_salida)
     expediente.ruta_word_generado = ruta_salida
     db.commit()
@@ -1888,6 +1928,7 @@ def editar_expediente(
     datos = payload.get("datos")
     if not isinstance(datos, dict):
         raise HTTPException(status_code=400, detail="Faltan los datos del expediente.")
+    tenia_word_subido = completar.word_subido(db, expediente.id) is not None
     try:
         cambios = aplicar_edicion(expediente, datos, payload.get("plantilla"), sesion["username"], db)
     except HTTPException:
@@ -1897,7 +1938,10 @@ def editar_expediente(
         print(f"ERROR AL EDITAR {expediente_id}: {e}")
         raise HTTPException(status_code=500, detail=f"No se pudo editar el expediente: {e}")
     db.refresh(expediente)
-    return {"status": "exito", "cambios": cambios, "expediente": renglon_historial(expediente)}
+    fila = renglon_historial(expediente)
+    fila["word_subido"] = completar.word_subido(db, expediente.id) is not None
+    return {"status": "exito", "cambios": cambios, "expediente": fila,
+            "word_subido_quitado": tenia_word_subido and not fila["word_subido"]}
 
 
 @app.post("/api/expedientes/normalizar-campo")
@@ -1918,7 +1962,7 @@ def normalizar_campo(
     extra: Dict[str, Any] = {}
     try:
         solo_digitos = re.sub(r"[^\d]", "", texto)
-        if campo in ("numero_escritura",) and re.fullmatch(r"[\d,\.\s]+|[MDCLXVImdclxvi]{1,8}", texto):
+        if campo in ("numero_escritura",) and (re.fullmatch(r"[\d,\.\s]+|[MDCLXVImdclxvi]{1,8}", texto) or services.numero_instrumento_en_letra(texto)):
             valor = _numero_con_letra(texto)
         elif campo == "folio_real" and solo_digitos and re.fullmatch(r"[\d,\.\s\-]+", texto):
             # Igual que se guarda: "321240" (TRESCIENTOS VEINTIÚN MIL DOSCIENTOS CUARENTA)
@@ -1991,13 +2035,23 @@ def vista_previa(
     )
 
 
+def ruta_word_folios(ruta_word: str) -> str:
+    """El segundo Word (formato para folios) a partir del Word terminado del expediente."""
+    os.makedirs(GENERADOS_DIR, exist_ok=True)
+    salida = os.path.join(GENERADOS_DIR, f"folios_{uuid.uuid4().hex}.docx")
+    folios.convertir_a_folios(ruta_word, salida)
+    return salida
+
+
 @app.post("/api/expedientes/{expediente_id}/generar-word")
 def generar_word(
     expediente_id: str, 
     datos_payload: Optional[Dict[str, Any]] = Body(None), 
+    background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db),
     sesion: dict = Depends(require_user)
 ):
+    """Genera y descarga el Word del expediente. Con {"folios": true} se descarga el segundo Word (formato para folios)."""
     try:
         expediente = obtener_expediente_autorizado(db, expediente_id, sesion)
         ruta_salida, num_credito = regenerar_word_expediente(expediente, datos_payload, db)
@@ -2005,6 +2059,13 @@ def generar_word(
                    "version": (expediente.datos_extraidos or {}).get("_plantilla_version")}
         if getattr(expediente, "_cambios", None):
             detalle["cambios"] = expediente._cambios
+        if (datos_payload or {}).get("folios"):
+            ruta_f = ruta_word_folios(ruta_salida)
+            kpis.registrar(sesion["username"], "word_folios", expediente.id, num_credito, **detalle)
+            if background_tasks:
+                background_tasks.add_task(eliminar_archivo_temporal, ruta_f)
+            return FileResponse(path=ruta_f, filename=f"Cancelacion_{num_credito}_FOLIOS.docx",
+                                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         kpis.registrar(sesion["username"], "word", expediente.id, num_credito, **detalle)
         
         return FileResponse(
@@ -2426,6 +2487,7 @@ def eliminar_usuario(
         if ids:
             db.query(models.Actividad).filter(models.Actividad.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.Comentario).filter(models.Comentario.expediente_id.in_(ids)).delete(synchronize_session=False)
+            db.query(models.WordSubido).filter(models.WordSubido.expediente_id.in_(ids)).delete(synchronize_session=False)
             for e in expedientes:
                 for ruta in (e.ruta_word_generado,):
                     try:
@@ -2678,6 +2740,7 @@ def generar_expediente_manual(
         db.add(nuevo_expediente)
         db.commit()
         db.refresh(nuevo_expediente)
+        completar.marcar_word(ruta_salida, nuevo_expediente.id)
         kpis.registrar(usuario, "manual", nuevo_expediente.id, num_credito, origen="manual", plantilla=plantilla)
         if pendiente:
             complementarios.marcar_llenado(db, pendiente["excel"], pendiente["n"], nuevo_expediente.id, usuario)
@@ -2803,6 +2866,7 @@ def procesar_excel(
                 db.add(nuevo_expediente)
                 db.commit()
                 db.refresh(nuevo_expediente)
+                completar.marcar_word(ruta_salida, nuevo_expediente.id)
                 kpis.registrar(usuario_propietario, "excel", nuevo_expediente.id, num_credito, origen="excel", plantilla=plantilla)
 
                 resultados.append({

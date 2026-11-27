@@ -258,6 +258,9 @@ export default function TabManual() {
             <button type="button" className="boton-barra boton-word" disabled={descargandoId === generado.expediente_id} onClick={() => handleDownloadWord(generado.expediente_id, generado.datos_extraidos, generado.plantilla_seleccionada || plantilla)}>
               {descargandoId === generado.expediente_id ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Descargar Word
             </button>
+            <button type="button" className="boton-barra boton-word boton-folios" title="El segundo Word, con el formato para folios" disabled={descargandoId === `${generado.expediente_id}:folios`} onClick={() => handleDownloadWord(generado.expediente_id, generado.datos_extraidos, generado.plantilla_seleccionada || plantilla, { folios: true })}>
+              {descargandoId === `${generado.expediente_id}:folios` ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <IconoArchivo tipo="docx" size={16} />} Word para folios
+            </button>
           </div>
         )}
 

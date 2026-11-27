@@ -78,6 +78,10 @@ function describir(e) {
       cambios: d.de || d.a ? { plantilla_seleccionada: [d.de, d.a] } : null, tituloCambios: 'Corrección',
       color: '#0f766e',
     };
+    case 'word_folios': return { icono: Download, titulo: 'Descargó el Word para folios', sub: d.plantilla ? nombrePlantilla(d.plantilla) : '', color: '#0e7490' };
+    case 'word_subido': return { icono: FileUp, titulo: 'Subió su Word modificado', sub: [d.archivo, d.carta?.length ? `se le escribió: ${d.carta.join(', ')}` : ''].filter(Boolean).join(' · '), color: '#0891b2' };
+    case 'word_subido_quitado': return { icono: Wrench, titulo: 'Se dejó de usar el Word subido', sub: d.motivo || '', color: '#b45309' };
+    case 'carta_completada': return { icono: FileUp, titulo: 'Se completó con la carta de instrucción', sub: [d.archivo, d.trabajador === 2 ? 'trabajador dos' : '', d.word_subido ? 'escrita en el Word subido' : 'Word regenerado con la plantilla'].filter(Boolean).join(' · '), color: '#15803d' };
     default: return { icono: Clock, titulo: e.tipo, color: '#64748b' };
   }
 }

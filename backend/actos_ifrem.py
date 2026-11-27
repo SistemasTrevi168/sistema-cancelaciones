@@ -216,6 +216,10 @@ def dividir_actos(paginas_texto):
             if _NUMERO_TRAMITE.match(linea) and _VOLANTE.match(siguiente or ""):
                 continue
 
+            # «… VOLANTE:» y en el renglón siguiente su número: es parte del texto del acto, no un acto nuevo
+            if _VOLANTE.match(linea) and actual and actual["lineas"] and re.search(r"VOLANTE\s*:?\s*$", actual["lineas"][-1], re.I):
+                actual["lineas"].append(linea)
+                continue
             # Renglón del folio electrónico: empieza con el número de volante
             if _VOLANTE.match(linea):
                 pendientes = []
@@ -280,8 +284,9 @@ def dividir_actos(paginas_texto):
 
     # Una hipoteca ya cancelada en la misma constancia (la cancelación menciona su escritura) no es candidata
     def numero_escritura(texto):
-        m = re.search(r"(?:ESCRITURA|INSTRUMENTO)\s+(?:P[UÚ]BLICA\s+)?(?:N[OÚ]M(?:ERO)?\.?|NO\.?)?\s*([0-9][0-9,]*)", texto, re.I)
-        return m.group(1).replace(",", "") if m else None
+        m = re.search(r"(?:ESCRITURA|INSTRUMENTO)\s+(?:P[UÚ]BLICA\s+|PRIVADO\s+)?(?:N[OÚ]M(?:ERO)?\.?|NO\.?)?\s*"
+                      r"([IVXLC]{1,6}\s*-\s*[0-9][0-9IVXLC\-\s]*[0-9IVXLC]|[0-9][0-9,]*)", texto, re.I)
+        return re.sub(r"[,\s]", "", m.group(1)).upper() if m else None
     canceladas = {numero_escritura(a["texto"]) for a in actos if a["es_cancelacion"]} - {None}
     for acto in actos:
         if acto["es_hipoteca"] and not acto["es_cancelacion"] and numero_escritura(acto["texto"]) in canceladas:
@@ -290,7 +295,8 @@ def dividir_actos(paginas_texto):
 
 
 def parece_constancia_ifrem(texto):
-    t = texto.upper()
+    # Los títulos pueden venir partidos en dos renglones ("FOLIO REAL" / "ELECTRÓNICO"): se juntan los espacios
+    t = re.sub(r"\s+", " ", str(texto or "").upper())
     if "CARTA DE INSTRUCCI" in t:  # la carta del INFONAVIT/FOVISSSTE nunca es una constancia
         return False
     # Solo la constancia de folio real del IFREM (Estado de México) tiene esta estructura de actos;
@@ -496,19 +502,33 @@ def datos_de_acto(acto, services):
     texto = acto.get("texto", "")
     datos = {}
 
-    numero = numero_escritura_de_texto(texto)
-    if numero:
-        datos["numero_escritura"] = services.numero_a_palabras_generico(numero).lower()
-        datos["numero_escritura_digitos"] = numero
+    # Instrumento privado del INFONAVIT («INSTRUMENTO VII-0610-1998-II»): no pasa ante notario
+    privado = re.search(r"INSTRUMENTO\s+(?:PRIVADO\s+)?(?:(?:N[UÚ]M(?:ERO|\.)?|NO\.?)\s*)?([IVXLC0-9][IVXLC0-9\s\-/]{4,40}?)(?=\s+DE\b|\s*[,;\.]|\s*$)",
+                        " ".join(texto.split()), re.I)
+    en_letra = services.numero_instrumento_en_letra(privado.group(1)) if privado else None
+    if en_letra:
+        datos["numero_escritura"] = en_letra
+        datos["numero_escritura_digitos"] = "-".join(re.split(r"\s*[-/]\s*", privado.group(1).strip().upper()))
+        datos["instrumento_privado"] = "Sí"
+    else:
+        numero = numero_escritura_de_texto(texto)
+        if numero:
+            datos["numero_escritura"] = services.numero_a_palabras_generico(numero).lower()
+            datos["numero_escritura_digitos"] = numero
 
     for patron in [
         r"de\s+fecha\s+([0-9]{1,2}\s+de\s+[a-zA-ZÁÉÍÓÚáéíóú]+\s+de\s+[0-9]{4})",
         r"de\s+fecha\s+([0-9]{1,2}[-/][0-9A-Za-z]+[-/][0-9]{4})",
+        # «DE FECHA 6- MARZO-1998» / «DE FECHA 6- MARZO 1998» (guiones y espacios mezclados, cortes de renglón)
+        r"de\s+fecha\s+([0-9]{1,2}\s*-\s*[a-zA-ZÁÉÍÓÚáéíóú]{3,10}\.?\s*[-\s]\s*[0-9]{4})",
         r"(?:celebrada|otorgada|firmada)\s+el\s+([0-9]{1,2}\s+de\s+[a-zA-ZÁÉÍÓÚáéíóú]+\s+de\s+[0-9]{4})",
     ]:
         mf = re.search(patron, texto, re.I)
         if mf:
-            fecha = services.convertir_fecha_texto(mf.group(1).strip())
+            crudo = " ".join(mf.group(1).split())
+            if re.search(r"[A-Za-z]", crudo):
+                crudo = re.sub(r"\s*-\s*", " ", crudo)  # «6- MARZO-1998» -> «6 MARZO 1998»
+            fecha = services.convertir_fecha_texto(crudo)
             if fecha and fecha != "NO_ENCONTRADO":
                 datos["fecha_escritura"] = fecha
                 break
@@ -520,6 +540,9 @@ def datos_de_acto(acto, services):
     notario = notario_de_acto(texto, services) or services.extraer_notario_robusto(texto, texto)
     if notario and notario != "NO_ENCONTRADO":
         datos["notario_origen_completo"] = notario
+    elif datos.get("instrumento_privado") and re.search(r"INFONAVIT|FONDO\s+NACIONAL\s+DE\s+LA\s+VIVIENDA", texto, re.I):
+        # Sin notario: el instrumento lo otorgó el propio INFONAVIT (artículo 42 de su Ley)
+        datos["notario_origen_completo"] = services.TEXTO_NOTARIO_INFONAVIT
 
     # Monto: en pesos ("MONTO DEL CREDITO: $198,640.00") o en veces el salario mínimo ("IMPORTE ...: 162.9260 VSMM")
     etiqueta_monto = (r"(?:MONTO(?:\s+DEL\s+CR[EÉ]DITO)?|IMPORTE(?:\s+DE\s+LA\s+OBLIGACI[OÓ]N(?:\s+GARANTIZADA)?|\s+DEL\s+CR[EÉ]DITO|\s+GARANTIZADO)?|"
@@ -564,7 +587,7 @@ _ETIQUETA_PERSONAS = re.compile(
     r"\s*(?:\((?:ES|S|A)\))?\s*:\s*", re.I)
 _FIN_PERSONAS = re.compile(
     r"\b(?:MONTO|PLAZO|ACREEDOR|VALOR|DESTINO|GARANT|SU\s+ANTECEDENTE|VOLANTE|CALIFICADOR|ANALISTA|OBSERVACION|"
-    r"TIPO\s+DE|VENDEDOR|INTER[EÉ]S|TASA|IMPORTE|CANTIDAD|SUPERFICIE|R\.?F\.?C|CURP)\b|\.\s|\.$", re.I)
+    r"TIPO\s+DE|VENDEDOR|INTER[EÉ]S|TASA|IMPORTE|CANTIDAD|SUPERFICIE|R\.?F\.?C|CURP|(?:ES\s+)?PRECIO|EN\s+LA\s+CANTIDAD)\b|\.\s|\.$", re.I)
 _NO_ES_PERSONA = re.compile(
     r"INFONAVIT|FOVISSSTE|SOCIEDAD|\bS\.?\s?A\.?\b|BANCO|INSTITUTO|FINANCIERA|GOBIERNO|NO\s+CONSTA|CREDITO|HIPOTECA|"
     r"\bDE\s+C\.?\s?V\b|FIDEICOMISO|ASOCIACI", re.I)
@@ -584,7 +607,7 @@ def separar_personas(texto):
         while previo != p:
             previo = p
             p = re.sub(r"^(?:C\.|SR\.?|SRA\.?|SRITA\.?|SE[ÑN]OR(?:A|ITA)?|DO[ÑN]A|DON|CIUDADAN[OA]|LIC\.?|LICENCIAD[OA]|"
-                       r"ESPOS[OA]|C[OÓ]NYUGE|EL|LA|LOS|LAS|SUS?)\s+", "", p)
+                       r"ESPOS[OA]|C[OÓ]NYUGE|CASAD[OA]\s+CON|EL|LA|LOS|LAS|SUS?)\s+", "", p)
         p = " ".join(re.sub(r"[^A-ZÁÉÍÓÚÑÜ\.\s]", " ", p).split()).strip(" .")
         if len(p.split()) >= 2 and len(p) <= 70 and not _NO_ES_PERSONA.search(p) and p not in personas:
             personas.append(p)
@@ -609,11 +632,24 @@ def propietarios_primera_pagina(texto):
     m = re.search(r"PROPIETARIO\(?S?\)?\s*\n(.*?)(?:\nFOLIO\s+REAL|\nDATOS\s+DE\s+IDENTIFICACI|\nDENOMINACI)", texto or "", re.S | re.I)
     if not m:
         return []
-    nombres = []
+    renglones = []
     for linea in m.group(1).splitlines():
         l = linea.strip().upper()
         if not l or l in ("NOMBRE", "R.F.C.", "RFC", "IFE", "CURP", "INE") or re.fullmatch(r"[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{0,3}", l):
             continue
+        renglones.append(l)
+    # Un nombre largo se parte en dos renglones de la tabla («PEREZ PEREZ» / «JUAN»): se junta, para que la
+    # segunda parte no se tome como otra persona (el cónyuge). Si el renglón trae «,» o « Y », son varias personas.
+    juntos = []
+    for l in renglones:
+        varias = re.search(r",|;|\s+Y\s+", l)
+        if juntos and not varias and not re.search(r",|;|\s+Y\s+", juntos[-1]) \
+                and (len(l.split()) < 3 or len(juntos[-1].split()) < 3) and len((juntos[-1] + " " + l).split()) <= 6:
+            juntos[-1] = f"{juntos[-1]} {l}"
+        else:
+            juntos.append(l)
+    nombres = []
+    for l in juntos:
         for p in separar_personas(l):
             if p not in nombres:
                 nombres.append(p)
@@ -639,7 +675,15 @@ def acreditado_y_conyuge(personas, nombre_referencia=""):
         if _parecido(mejor, nombre_referencia) > 0:
             acreditado = mejor
     otros = [p for p in personas if p != acreditado]
-    return acreditado, (otros[0] if otros else "")
+    conyuge = otros[0] if otros else ""
+    # El «cónyuge» que en realidad es el resto del nombre del acreditado (renglón partido): con el nombre de la
+    # carta se ve que juntos son la misma persona («JUAN PEREZ» + «PEREZ» = «JUAN PEREZ PEREZ»)
+    if conyuge and nombre_referencia:
+        ref = _sin_acentos(str(nombre_referencia).upper()).split()
+        juntos = _sin_acentos(f"{acreditado} {conyuge}".upper()).split()
+        if sorted(juntos) == sorted(ref):
+            acreditado, conyuge = " ".join(f"{acreditado} {conyuge}".split()), (otros[1] if len(otros) > 1 else "")
+    return acreditado, conyuge
 
 
 def elegir_acto(actos, nombre_acreditado="", entidad=""):

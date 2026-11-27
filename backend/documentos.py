@@ -136,6 +136,30 @@ def vigentes(db: Session, expediente_id: str) -> List[models.Documento]:
             .order_by(D.subido_en.desc()).all())
 
 
+def guardar_pdf(db: Session, exp, tipo: str, nombre: str, contenido: bytes, usuario: Optional[str]) -> bool:
+    """Guarda un PDF con su expediente desde otra parte del sistema. False si el almacenamiento no está configurado o ya estaba igual."""
+    if not configurado() or tipo not in TIPOS or not contenido.startswith(b"%PDF") or len(contenido) > MAX_MB * 1024 * 1024:
+        return False
+    D = models.Documento
+    huella = hashlib.sha256(contenido).hexdigest()
+    anteriores = [d for d in vigentes(db, str(exp.id)) if d.tipo == tipo]
+    if anteriores and anteriores[0].huella == huella:
+        return False
+    clave = f"expedientes/{exp.id}/{tipo}-{uuid.uuid4().hex[:10]}-{_nombre_seguro(nombre)}"
+    _subir(clave, contenido)
+    db.add(D(expediente_id=str(exp.id), tipo=tipo, nombre=os.path.basename(nombre or "documento.pdf")[:200],
+             clave=clave, tamano=len(contenido), huella=huella, subido_por=usuario))
+    for viejo in anteriores:
+        try:
+            _borrar(viejo.clave)
+        except Exception as e:
+            print(f"Aviso: no se pudo borrar {viejo.clave}: {e}")
+        viejo.borrado_en = datetime.now(timezone.utc)
+        viejo.motivo_borrado = "reemplazado"
+    db.commit()
+    return True
+
+
 # ---------------- Endpoints de los usuarios ----------------
 
 @router.get("/api/expedientes/{expediente_id}/documentos")

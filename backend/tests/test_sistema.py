@@ -151,7 +151,7 @@ with cliente() as admin, cliente() as ana, cliente() as beto:
 
     # ---- ZIP (usa la versión guardada si el Word ya no está en disco)
     r = ana.post("/api/expedientes/descargar-zip", json=[exp_id])
-    chk("descargar ZIP", r.status_code == 200 and len(zipfile.ZipFile(io.BytesIO(r.content)).namelist()) == 1)
+    chk("descargar ZIP", r.status_code == 200 and len(zipfile.ZipFile(io.BytesIO(r.content)).namelist()) == 2)  # el Word y el Word para folios
 
     # ---- Respaldos
     r = admin.post("/api/admin/respaldos")
@@ -962,6 +962,115 @@ chk("subrayados: huella inválida", c_cm.get("/api/subrayados/../../etc", header
 chk("subrayados: sin sesión no", cliente().get(f"/api/subrayados/{_hs}").status_code == 401)
 c_cm.put(f"/api/subrayados/{_hs}", headers=_hc, json={"marcas": []})
 chk("subrayados: se pueden quitar todos", c_cm.get(f"/api/subrayados/{_hs}", headers=_hc).json()["marcas"] == [])
+
+# --- Instrumento privado del INFONAVIT (sin notario, número con romanos) y nombres partidos en dos renglones ---
+import actos_ifrem as _ai  # noqa: E402
+chk("instrumento privado: número con romanos a letra", services.numero_instrumento_en_letra("VII-0610-1998-II")
+    == "siete romano guion cero seiscientos diez guion mil novecientos noventa y ocho guion dos romano")
+_acto_p = {"texto": "INSTRUMENTO VII-0610-1998-II DE FECHA 6- MARZO-1998 EN LA QUE CONSTA OTORGAMIENTO DE CREDITO Y CONSTITUCION DE GARANTIA "
+                    "HIPOTECARIA. ACREEDOR: INFONAVIT DEUDOR: ELIAS GUADALUPE FLORES VEGA IMPORTE DE LA OBLIGACION GARANTIZADA: 130.0528 VSMM,", "clave": "A.C.S."}
+_dp = _ai.datos_de_acto(_acto_p, services)
+chk("instrumento privado: escritura, fecha y «notario» del INFONAVIT", _dp.get("numero_escritura", "").startswith("siete romano guion")
+    and _dp.get("fecha_escritura") == "seis de marzo de mil novecientos noventa y ocho"
+    and _dp.get("notario_origen_completo", "").startswith("el Instituto del Fondo Nacional de la Vivienda para los Trabajadores con fundamento en el artículo cuarenta y dos"), _dp)
+chk("instrumento privado: al capturarlo a mano también se pasa a letra", main._numero_con_letra("VII-0610-1998-II").endswith("dos romano"))
+_rp = os.path.join(main.GENERADOS_DIR, f"prueba_privado_{SUF}.docx")
+services.generar_word_cancelacion(os.path.join("templates", "EDOMEX_AP_H_SOLTERO.docx"),
+                                  dict(DATOS, numero_escritura=_dp["numero_escritura"], fecha_escritura=_dp["fecha_escritura"],
+                                       notario_origen_completo=_dp["notario_origen_completo"]), _rp)
+_tp = texto_word(open(_rp, "rb").read())
+chk("instrumento privado: el Word dice «Por instrumento privado número …»", "Por instrumento privado número siete romano guion" in _tp
+    and "otorgado ante la fe el Instituto del Fondo Nacional" in _tp, _tp[:300])
+os.remove(_rp)
+_rn = os.path.join(main.GENERADOS_DIR, f"prueba_notario_{SUF}.docx")
+services.generar_word_cancelacion(os.path.join("templates", "EDOMEX_AP_H_SOLTERO.docx"), dict(DATOS), _rn)
+chk("instrumento con notario: sigue diciendo «Por instrumento número»", "Por instrumento número" in texto_word(open(_rn, "rb").read()))
+os.remove(_rn)
+chk("constancia: se reconoce aunque el título venga en dos renglones", _ai.parece_constancia_ifrem(
+    "FOLIO REAL\nELECTRÓNICO\nINSCRIPCIONES DE PROPIEDAD\nGRAVAMENES, HIPOTECAS, DERECHOS"))
+chk("propietarios: nombre partido en dos renglones no se vuelve cónyuge",
+    _ai.propietarios_primera_pagina("PROPIETARIO(S)\nNOMBRE\nR.F.C.\nIFE\nPEREZ PEREZ\nJUAN\nDATOS DE IDENTIFICACIÓN") == ["PEREZ PEREZ JUAN"]
+    and _ai.propietarios_primera_pagina("PROPIETARIO(S)\nNOMBRE\nGOMEZ RUIZ ANA MARIA\nLOPEZ SOTO PEDRO\nDATOS DE IDENTIFICACIÓN") == ["GOMEZ RUIZ ANA MARIA", "LOPEZ SOTO PEDRO"])
+chk("cónyuge: si con la carta se ve que es el resto del nombre, se junta", _ai.acreditado_y_conyuge(["JUAN PEREZ", "PEREZ LOPEZ"], "JUAN PEREZ PEREZ LOPEZ") == ("JUAN PEREZ PEREZ LOPEZ", "")
+    and _ai.acreditado_y_conyuge(["JUAN PEREZ PEREZ", "MARIA LOPEZ RUIZ"], "JUAN PEREZ PEREZ") == ("JUAN PEREZ PEREZ", "MARIA LOPEZ RUIZ"))
+chk("personas: «ES PRECIO DE» y «CASADO CON» no son nombres", _ai.personas_de_texto("COMPRADOR: ELIAS GUADALUPE FLORES VEGA, ES PRECIO DE: $111,500.00 M.N.") == ["ELIAS GUADALUPE FLORES VEGA"])
+
+# --- Completar con cartas: Word modificado por el personal + carta de instrucción que llega después ---
+import docx as _dx  # noqa: E402
+import completar as _co  # noqa: E402
+_crw = "17" + str(uuid.uuid4().int)[:8]
+_nomw = f"ROSA ELENA CAMPOS {_L}"
+_sin_carta = {k: v for k, v in DATOS.items() if k not in ("numero_carta", "fecha_expedicion", "fecha_liquidacion")}
+_r = c_cm.post("/api/expedientes/guardar", headers=_hc, json={"expedientes": [{"ref": "w1", "datos": dict(_sin_carta, numero_credito=_crw, nombre_acreditado=_nomw),
+                                                                             "plantilla": "EDOMEX_AP_H_SOLTERO"}]})
+_idw = _r.json()["resultados"][0].get("expediente_id")
+_pend = c_cm.get("/api/completar/pendientes", headers=_hc).json()
+chk("completar: el expediente sin carta aparece en pendientes", any(x["id"] == _idw and not x["con_carta"] for x in _pend["expedientes"]))
+_w = c_cm.post(f"/api/expedientes/{_idw}/generar-word", headers=_hc, json={}).content
+chk("completar: el Word del sistema lleva la marca del expediente", _co.marca_de_word(_w) == _idw)
+_doc = _dx.Document(io.BytesIO(_w))
+_doc.add_paragraph("PÁRRAFO AGREGADO POR EL PERSONAL")
+_b = io.BytesIO(); _doc.save(_b)
+_r = c_cm.post("/api/completar/words", headers=_hc, files=[("files", ("editado.docx", _b.getvalue()))])
+_j = _r.json()
+chk("completar: el Word subido actualiza su expediente (por la marca)", _r.status_code == 200 and _j["actualizados"] == 1
+    and _j["resultados"][0]["expediente"]["id"] == _idw and _j["resultados"][0]["por"] == "marca", _r.text[:300])
+_n_exp = len(c_cm.get("/api/expedientes", headers=_hc).json())
+_w2 = c_cm.post(f"/api/expedientes/{_idw}/generar-word", headers=_hc, json={}).content
+chk("completar: al descargar se entrega el Word que subieron", "PÁRRAFO AGREGADO POR EL PERSONAL" in texto_word(_w2))
+_z = c_cm.post("/api/expedientes/descargar-zip", headers=_hc, json=[_idw])
+with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
+    chk("completar: en el ZIP también va el Word que subieron", "PÁRRAFO AGREGADO POR EL PERSONAL" in texto_word(_zz.read(_zz.namelist()[0])))
+_fila = next(h for h in c_cm.get("/api/expedientes", headers=_hc).json() if h["id"] == _idw)
+chk("completar: Mi Historial marca «Word subido» y no se duplica", _fila.get("word_subido") is True and len(c_cm.get("/api/expedientes", headers=_hc).json()) == _n_exp)
+# Sin marca (p. ej. lo copiaron a otro documento): se reconoce por el nombre
+_doc2 = _dx.Document(io.BytesIO(_b.getvalue())); _doc2.core_properties.identifier = ""
+_b2w = io.BytesIO(); _doc2.save(_b2w)
+_r = c_cm.post("/api/completar/words", headers=_hc, files=[("files", ("sin_marca.docx", _b2w.getvalue()))])
+chk("completar: sin la marca se reconoce por el nombre del acreditado", _r.json()["resultados"][0].get("estado") == "actualizado"
+    and _r.json()["resultados"][0]["expediente"]["id"] == _idw, _r.text[:300])
+# Llega la carta (se simula la lectura del PDF)
+_orig = services.extraer_datos_pdf
+services.extraer_datos_pdf = lambda ruta, *a, **k: {"_tipo_documento": "carta", "nombre_acreditado": _nomw, "numero_credito": _crw,
+                                                    "numero_carta": "0987654321", "fecha_expedicion": "05/11/2026", "fecha_liquidacion": "01/10/2026",
+                                                    "entidad_financiera": "INFONAVIT"}
+try:
+    _r = c_cm.post("/api/completar/cartas", headers=_hc, files=[("files", ("carta.pdf", b"%PDF-1.4 prueba"))])
+finally:
+    services.extraer_datos_pdf = _orig
+_j = _r.json()
+chk("completar: la carta completa su expediente (por crédito)", _r.status_code == 200 and _j["completados"] == 1
+    and _j["resultados"][0]["expediente"]["id"] == _idw and _j["resultados"][0]["por"] == "credito" and _j["resultados"][0]["word_subido"], _r.text[:400])
+_w3 = texto_word(c_cm.post(f"/api/expedientes/{_idw}/generar-word", headers=_hc, json={}).content)
+chk("completar: los datos de la carta quedan en el Word de ellos (sin perder su cambio)", "PÁRRAFO AGREGADO POR EL PERSONAL" in _w3
+    and "0987654321" in _w3 and "cinco de noviembre de dos mil veintiséis" in _w3.lower(), [l for l in _w3.split("\n") if "INSTITUTO" in l or "0987" in l][:3])
+chk("completar: ya no está pendiente de carta", not any(x["id"] == _idw and not x["con_carta"] for x in c_cm.get("/api/completar/pendientes", headers=_hc).json()["expedientes"]))
+# Editar los datos en el sistema: se vuelve a usar la plantilla
+_dat = c_cm.get("/api/expedientes", headers=_hc).json()
+_dat = next(h for h in _dat if h["id"] == _idw)["datos_extraidos"]
+_r = c_cm.put(f"/api/expedientes/{_idw}/editar", headers=_hc, json={"datos": dict(_dat, monto_credito="$160,000.00")})
+chk("completar: al editar los datos se avisa y se vuelve a la plantilla", _r.json().get("word_subido_quitado") is True
+    and "PÁRRAFO AGREGADO POR EL PERSONAL" not in texto_word(c_cm.post(f"/api/expedientes/{_idw}/generar-word", headers=_hc, json={}).content), _r.text[:200])
+
+# --- Segundo Word: formato para folios ---
+_wf = c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={"folios": True})
+_df = docx.Document(io.BytesIO(_wf.content))
+_sf = _df.sections[0]
+chk("folios: se descarga el Word para folios", _wf.status_code == 200 and "_FOLIOS" in _wf.headers.get("content-disposition", ""), _wf.headers.get("content-disposition"))
+chk("folios: márgenes y encabezado del formato para folios", _sf.left_margin.twips == 1984 and _sf.right_margin.twips == 1984
+    and _sf.top_margin.twips == 2551 and _sf.header_distance.twips == 1417 and "PAGE" in _sf.header._element.xml)
+_tf = [p.text for p in _df.paragraphs]
+chk("folios: sin firmas ni notas complementarias", not any("______" in x or "notas complementarias" in x for x in _tf)
+    and any("SELLO DE AUTORIZAR" in x for x in _tf) and any("Que leí este instrumento" in x for x in _tf))
+_tn = [p.text for p in docx.Document(io.BytesIO(c_cm.post(f"/api/expedientes/{_ids[1]}/generar-word", headers=_hc, json={}).content)).paragraphs]
+chk("folios: el Word normal sigue con sus firmas", any("______" in x for x in _tn))
+_z = c_cm.post("/api/expedientes/descargar-zip", headers=_hc, json=[_ids[1]])
+with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
+    _nn = _zz.namelist()
+chk("folios: el ZIP trae los dos Word", len(_nn) == 2 and any(n.endswith("_FOLIOS.docx") for n in _nn), _nn)
+_z = c_cm.post("/api/expedientes/descargar-zip?folios=false", headers=_hc, json=[_ids[1]])
+with zipfile.ZipFile(io.BytesIO(_z.content)) as _zz:
+    chk("folios: el ZIP sin folios solo trae el normal", len(_zz.namelist()) == 1)
 
 print()
 if FALLAS:

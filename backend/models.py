@@ -201,3 +201,21 @@ class Subrayado(Base):
     marcas = Column(JSON, nullable=False, default=list)
     actualizado_por = Column(String, nullable=True)
     actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class WordSubido(Base):
+    """
+    Word que el personal modificó y volvió a subir (Datos complementarios → Completar con cartas).
+    Mientras exista, es el Word oficial del expediente: es el que se descarga (Mi Historial, ZIP, compartidos)
+    y en él se escriben los datos de la carta de instrucción cuando llega. Si después se editan los datos del
+    expediente en el sistema, se quita y se vuelve a usar la plantilla.
+    """
+    __tablename__ = "words_subidos"
+
+    expediente_id = Column(String, primary_key=True)
+    nombre = Column(String, nullable=False)
+    contenido = Column(LargeBinary, nullable=False)
+    huella = Column(String, nullable=True)
+    subido_por = Column(String, nullable=True)
+    subido_en = Column(DateTime(timezone=True), server_default=func.now())
+    con_carta = Column(Boolean, nullable=False, default=False)

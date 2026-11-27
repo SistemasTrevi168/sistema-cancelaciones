@@ -4,6 +4,7 @@ Segundo Word de cada expediente: el formato de TESTIMONIO (en el sistema el Word
 Se arma a partir del Word ya terminado (el de la plantilla o el que subió el personal), con los cambios que hace
 la macro de la notaría (tomados del ejemplo 19155 GARCIA SERRATO ISMAEL):
   · Márgenes: superior 4.5 cm, izquierdo y derecho 3.5 cm (inferior igual); encabezado a 2.5 cm.
+  · Letra: todo el texto en Arial 7 (el Word de Folios va en 9); el encabezado (número de página y escritura) en Arial 9.
   · Encabezado: número de página arriba a la derecha y, dos renglones abajo, el número de escritura («… ESP.»),
     en Arial 9. Sin pie de página (el número de página ya va arriba) y el mismo encabezado en todas las hojas.
   · Guiones: el tabulador inicial con guiones va a 1.25 cm y el final a 14.5 cm (para el ancho nuevo). Los títulos
@@ -220,6 +221,29 @@ def _seccion(doc):
         ajustes.remove(eo)
 
 
+TAMANO_CUERPO = 14  # medios puntos (7 pt): todo el texto del testimonio (el encabezado va en 9)
+
+
+def _tamano_cuerpo(doc, tamano=TAMANO_CUERPO):
+    """Todo el texto del testimonio en 7 pt (las plantillas de Folios van en 9). El encabezado se arma aparte, en 9."""
+    cuerpo = doc.element.body
+    for et in (qn("w:sz"), qn("w:szCs")):
+        for e in cuerpo.iter(et):
+            e.set(qn("w:val"), str(tamano))
+    # Los textos sin tamaño propio tomarían el del estilo: también se fijan (en el orden que pide Word)
+    from docx.shared import Pt
+    pars = list(doc.paragraphs) + [p for t in doc.tables for f in t.rows for c in f.cells for p in c.paragraphs]
+    for p in pars:
+        for r in p.runs:
+            if r.text and r.font.size is None:
+                r.font.size = Pt(tamano / 2)
+            # Todo en Arial (si el Word que subieron trae otra letra)
+            if r.text and r.font.name != "Arial":
+                r.font.name = "Arial"
+                rpr = r._r.get_or_add_rPr()
+                rpr.rFonts.set(qn("w:cs"), "Arial")
+
+
 def convertir_a_folios(ruta_entrada: str, ruta_salida: str) -> dict:
     """Arma el Word para folios a partir del Word terminado. Regresa lo que se hizo (para revisar)."""
     doc = Document(ruta_entrada)
@@ -232,6 +256,7 @@ def convertir_a_folios(ruta_entrada: str, ruta_salida: str) -> dict:
             for c in fila.cells:
                 for p in c.paragraphs:
                     _ajustar_tabs(p)
+    _tamano_cuerpo(doc)
     _encabezado(doc)
     _seccion(doc)
     doc.save(ruta_salida)

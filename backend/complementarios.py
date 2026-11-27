@@ -174,6 +174,7 @@ def cotejar(db: Session, usuario: dict, filas: List[Dict[str, Any]]) -> List[Dic
       llenado        ese renglón ya se usó
     """
     exps = _visibles(db, usuario).all()
+    por_id = {str(e.id): e for e in exps}
     por_credito: Dict[str, list] = {}
     por_nombre: Dict[str, list] = {}
     for e in exps:
@@ -196,6 +197,10 @@ def cotejar(db: Session, usuario: dict, filas: List[Dict[str, Any]]) -> List[Dic
         r = dict(f)
         if f.get("estado") == "llenado":
             r["cotejo"] = "llenado"
+            # A qué expediente del sistema se le pusieron los datos (para ubicarlo en Mi Historial)
+            e = por_id.get(str(f.get("expediente_id") or ""))
+            if e is not None:
+                r["exp"] = info(e)
             salida.append(r)
             continue
         candidatos = por_credito.get(f.get("credito") or "", [])

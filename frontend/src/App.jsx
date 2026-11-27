@@ -403,7 +403,8 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
       if (activeTab === 'users' && (currentUser?.es_admin || currentUser?.role === 'admin')) cargarUsuarios();
       if (activeTab === 'templates' && (currentUser?.es_admin || currentUser?.role === 'admin')) cargarPlantillas();
     }
-  }, [activeTab, isAuthenticated, currentUser]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, isAuthenticated, currentUser, historialDeTodos]);
 
   // ---------- VISTA PREVIA: qué documento se debe mostrar ----------
   const solicitudPrevia = (() => {
@@ -728,6 +729,8 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
   };
 
   const fuenteHistorial = useRef('');
+  // Administradores: en Mi Historial pueden ver los expedientes de todos (p. ej. los que se llenaron con el Excel de complementarios)
+  const [historialDeTodos, setHistorialDeTodos] = useState(false);
   const cargarHistorialUsuario = async (pestana = activeTab) => {
     setCargandoHistorial(true);
     // «Compartidos conmigo» usa la misma tabla que Mi Historial, con otra lista
@@ -736,7 +739,7 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
     try {
       const res = fuente === 'compartidos'
         ? await api.get('/compartidos')
-        : await api.get('/expedientes', { params: { usuario: currentUser.username } });
+        : await api.get('/expedientes', { params: historialDeTodos && (currentUser?.es_admin || currentUser?.role === 'admin') ? {} : { usuario: currentUser.username } });
       if (fuenteHistorial.current !== fuente) return; // se cambió de pestaña mientras cargaba
       setHistorial(res.data || []);
       if (fuente === 'compartidos') setHayCompartidos((res.data || []).length > 0);
@@ -2170,9 +2173,12 @@ const historialSinEstado = (historial || []).filter((item) => {
     const qDigitos = searchQuery.replace(/\D/g, '');
     const d = item.datos_extraidos || {};
     const textos = [d.acreditado, d.nombre_acreditado, item.nombre_acreditado, d.nombre_conyuge, d.nombre_acreditado_2, item.acreditado, d.observaciones, item.observaciones].map(sinAcentos);
-    const numeros = [d.numero_credito, item.numero_credito, d.numero_credito_2, d.folio_real, d.numero_carta, d.numero_carta_2]
+    const numeros = [d.numero_credito, item.numero_credito, d.numero_credito_2, d.folio_real, d.numero_carta, d.numero_carta_2, d.comp_expediente, d.comp_escritura]
       .map((v) => String(v ?? ''));
-    const porTexto = textos.some((t) => t.includes(q)) || numeros.some((n) => sinAcentos(n).includes(q));
+    // El nombre se encuentra aunque esté en otro orden (el Excel trae «APELLIDOS NOMBRE» y el sistema «NOMBRE APELLIDOS»)
+    const palabrasQ = q.split(/\s+/).filter(Boolean);
+    const porPalabras = palabrasQ.length > 1 && textos.some((t) => { const ws = t.split(/[^a-z0-9ñ]+/); return palabrasQ.every((p) => ws.includes(p)); });
+    const porTexto = porPalabras || textos.some((t) => t.includes(q)) || numeros.some((n) => sinAcentos(n).includes(q));
     // Con números se busca dentro de los dígitos (el folio y la carta vienen como "37509" (treinta y siete...))
     const porNumero = qDigitos.length >= 3 && qDigitos.length === searchQuery.replace(/[\s"]/g, '').length
       && numeros.some((n) => (n.match(/\d+/g) || []).some((g) => g.includes(qDigitos)));
@@ -2722,6 +2728,8 @@ const cambiarEstado = async (ids, estado) => {
     progressBatch,
     progressSingle,
     searchQuery,
+    historialDeTodos,
+    setHistorialDeTodos,
     selectedBatchIndices,
     selectedDay,
     selectedMonth,

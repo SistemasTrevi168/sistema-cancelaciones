@@ -4083,3 +4083,7 @@ button.chip-filtro-lote.activo { box-shadow: 0 0 0 2px currentColor; }
   .tabla-tarjetas .celda-words .words-historial { flex-direction: row; flex-wrap: wrap; }
   .tabla-tarjetas .celda-words .word-historial { height: 34px; flex: 1 1 140px; justify-content: center; }
 }
+
+/* Mi Historial (administradores): ver «Míos» o «De todos» */
+.historial-de-quien { display: inline-flex; border: 1px solid; border-radius: 10px; padding: 3px; gap: 3px; }
+.historial-de-quien button { border: 0; background: transparent; border-radius: 7px; padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }

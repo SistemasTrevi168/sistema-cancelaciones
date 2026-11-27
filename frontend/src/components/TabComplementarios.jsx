@@ -395,6 +395,9 @@ export default function TabComplementarios() {
                           <>
                             <div style={{ fontWeight: 600, color: theme.textPrimary }}>{f.exp.nombre || '(sin nombre)'}</div>
                             <div style={{ color: theme.textSecondary }}>Crédito {f.exp.credito} · de {f.exp.dueno} · {String(f.exp.estado || '').toLowerCase()}</div>
+                            {f.cotejo === 'llenado' && (
+                              <div style={{ color: '#15803d', fontSize: '11.5px' }}>Ya actualizado en el sistema{f.llenado_por ? ` por ${nombreUsuario(f.llenado_por, usuariosLista)}` : ''}{f.llenado_en ? ` · ${fechaCorta(f.llenado_en)}` : ''}</div>
+                            )}
                             {f.cotejo === 'distinto' && f.exp.actuales && (
                               <div style={{ color: '#b91c1c', fontSize: '11.5px' }}>Ya tiene: EXP. {f.exp.actuales.comp_expediente || '—'} · ESC {f.exp.actuales.comp_escritura || '—'}</div>
                             )}

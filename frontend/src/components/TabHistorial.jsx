@@ -38,6 +38,10 @@ export default function TabHistorial() {
     mesesNombres,
     parsearFechaExpediente,
     searchQuery,
+    historialDeTodos,
+    setHistorialDeTodos,
+    esAdmin,
+    usuariosLista,
     selectedDay,
     selectedMonth,
     selectedYear,
@@ -124,6 +128,7 @@ export default function TabHistorial() {
   // «Compartidos conmigo»: la misma lista, con los expedientes que otras personas me compartieron
   const enCompartidos = activeTab === 'compartidos';
   const nombresDe = (lista) => (lista || []).map((g) => g.nombre || g.usuario).join(', ');
+  const nombreDueno = (u) => (usuariosLista || []).find((x) => x.username === u)?.nombre_mostrar || u;
   const marcarVarios = async (estado) => {
     if (await cambiarEstado(marcadosIds, estado)) quitarMarcas();
   };
@@ -136,6 +141,14 @@ export default function TabHistorial() {
                     ? <><Inbox size={20} color={theme.accent} /> Compartidos conmigo</>
                     : <><History size={20} color={theme.accent} /> Historial de Expedientes</>}
                 </h2>
+                {!enCompartidos && esAdmin && (
+                  <div className="historial-de-quien" role="group" aria-label="De quién son los expedientes" style={{ borderColor: theme.border, backgroundColor: theme.subtleBg }}>
+                    <button type="button" className={!historialDeTodos ? 'activo' : ''} aria-pressed={!historialDeTodos} onClick={() => setHistorialDeTodos(false)}
+                      style={!historialDeTodos ? { backgroundColor: theme.accent, color: '#fff' } : { color: theme.textPrimary }}>Míos</button>
+                    <button type="button" className={historialDeTodos ? 'activo' : ''} aria-pressed={historialDeTodos} onClick={() => setHistorialDeTodos(true)}
+                      title="Los expedientes de todos los usuarios" style={historialDeTodos ? { backgroundColor: theme.accent, color: '#fff' } : { color: theme.textPrimary }}>De todos</button>
+                  </div>
+                )}
                 {!enCompartidos && puedeServidor('documentos') && (
                   <button type="button" className="boton-barra" onClick={() => setModalCompletarPdfs(true)} title="Subir los PDF de expedientes que se guardaron antes (se juntan por número de crédito)"
                     style={{ backgroundColor: theme.cardBg, color: theme.textPrimary, borderColor: theme.border }}>
@@ -382,6 +395,11 @@ export default function TabHistorial() {
                               {enCompartidos && item.compartido_por && (
                                 <span className="chip-compartido-por" title={`${item.compartido_por} te compartió este expediente`}>
                                   <Share2 size={11} /> de {item.compartido_por}
+                                </span>
+                              )}
+                              {!enCompartidos && historialDeTodos && item.usuario_propietario && (
+                                <span className="chip-compartido-por" title={`Expediente de ${nombreDueno(item.usuario_propietario)}`}>
+                                  <Users size={11} /> de {nombreDueno(item.usuario_propietario)}
                                 </span>
                               )}
                               {!enCompartidos && item.compartido_con?.length > 0 && (

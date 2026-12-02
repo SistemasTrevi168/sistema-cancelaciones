@@ -182,6 +182,9 @@ class LoginRequest(BaseModel):
     password: str
     # «Mantener la sesión activa en este dispositivo»
     mantener: bool = False
+    # Por dónde entra: "revisor" (acceso de Revisores) o "general" (operadores y administradores).
+    # Vacío: versiones anteriores de la página (se deja entrar como antes).
+    portal: str = ""
 
 
 class VerifyPasswordRequest(BaseModel):
@@ -325,6 +328,12 @@ def login(data: LoginRequest, response: Response, request: Request, db: Session 
     es_administrador = bool(getattr(user, "es_admin", False)) or getattr(user, "role", "") == "admin"
     rol_usuario = (getattr(user, "rol", None) or "").strip().lower()
     rol_nombre = "admin" if es_administrador else (rol_usuario if rol_usuario in ("operador", "revisor") else "operador")
+    # Los revisores entran por su propio acceso, y los demás por el general
+    portal = (data.portal or "").strip().lower()
+    if portal == "revisor" and rol_nombre != "revisor":
+        raise HTTPException(status_code=403, detail="Este usuario no es revisor. Entra por «Operadores y admin».")
+    if portal == "general" and rol_nombre == "revisor":
+        raise HTTPException(status_code=403, detail="Eres revisor: entra por el acceso de «Revisores».")
 
     # Limpieza de sesiones vencidas
     db.query(Sesion).filter(Sesion.expira_en < _ahora()).delete(synchronize_session=False)

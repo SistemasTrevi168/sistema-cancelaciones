@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AlertCircle, ArrowRight, Eye, EyeOff, FileText, Layers, Loader2, Lock, Moon, ShieldCheck, Sun, User,
+  AlertCircle, ArrowRight, ClipboardCheck, Eye, EyeOff, FileText, Highlighter, Layers, Loader2, Lock, MessageSquare, Moon, ShieldCheck, Sun, User,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 
@@ -8,6 +8,11 @@ const BENEFICIOS = [
   { icono: FileText, titulo: 'Extracción automática', texto: 'Lee los datos de las constancias y cartas en PDF.' },
   { icono: Layers, titulo: 'Carga masiva y por Excel', texto: 'Genera decenas de cancelaciones en un solo paso.' },
   { icono: ShieldCheck, titulo: 'Acceso seguro', texto: 'Cada usuario ve únicamente sus expedientes.' },
+];
+const BENEFICIOS_REVISOR = [
+  { icono: ClipboardCheck, titulo: 'Tu bandeja de revisión', texto: 'Los expedientes de los operadores que tienes asignados.' },
+  { icono: Highlighter, titulo: 'Subraya y compara', texto: 'El Word junto a la carta y la constancia, con subrayados.' },
+  { icono: MessageSquare, titulo: 'Observaciones con seguimiento', texto: 'El operador corrige y tú confirmas o reabres.' },
 ];
 
 export default function LoginScreen() {
@@ -23,8 +28,12 @@ export default function LoginScreen() {
     setLoginPassword,
     setLoginUser,
     theme,
-    toggleTheme
+    toggleTheme,
+    portal,
+    cambiarPortal,
   } = useApp();
+  const revisor = portal === 'revisor';
+  const beneficios = revisor ? BENEFICIOS_REVISOR : BENEFICIOS;
   const [verPassword, setVerPassword] = useState(false);
   const [mayusculas, setMayusculas] = useState(false);
 
@@ -51,12 +60,12 @@ export default function LoginScreen() {
           <div className="login-logo login-entrada" style={{ animationDelay: '0.05s' }}>
             <FileText size={28} color="#2563eb" strokeWidth={2.2} />
           </div>
-          <h1 className="login-entrada" style={{ animationDelay: '0.12s' }}>Cancelación de Hipotecas</h1>
+          <h1 className="login-entrada" style={{ animationDelay: '0.12s' }}>{revisor ? 'Portal de revisión' : 'Cancelación de Hipotecas'}</h1>
           <p className="login-subtitulo login-entrada" style={{ animationDelay: '0.18s' }}>
-            Gestión notarial de cancelaciones, del PDF al Word en minutos.
+            {revisor ? 'Revisión de los expedientes de cancelación, sin cambiar lo que hizo el operador.' : 'Gestión notarial de cancelaciones, del PDF al Word en minutos.'}
           </p>
           <ul className="login-beneficios">
-            {BENEFICIOS.map(({ icono: Icono, titulo, texto }, i) => (
+            {beneficios.map(({ icono: Icono, titulo, texto }, i) => (
               <li key={titulo} className="login-entrada" style={{ animationDelay: `${0.28 + i * 0.1}s` }}>
                 <span className="login-beneficio-icono"><Icono size={18} /></span>
                 <div>
@@ -86,9 +95,19 @@ export default function LoginScreen() {
           <div className="login-logo-movil">
             <FileText size={24} color="#fff" />
           </div>
-          <h2 className="login-entrada" style={{ color: theme.textPrimary, animationDelay: '0.1s' }}>Bienvenido</h2>
+          <div className="login-portal" role="tablist" aria-label="Tipo de acceso" style={{ borderColor: theme.border, backgroundColor: theme.subtleBg }}>
+            <button type="button" role="tab" aria-selected={!revisor} onClick={() => cambiarPortal('general')} disabled={isLoggingIn}
+              style={!revisor ? { backgroundColor: theme.cardBg, color: theme.textPrimary, boxShadow: '0 1px 3px rgba(15,23,42,.12)' } : { color: theme.textSecondary }}>
+              Operadores y admin
+            </button>
+            <button type="button" role="tab" aria-selected={revisor} onClick={() => cambiarPortal('revisor')} disabled={isLoggingIn}
+              style={revisor ? { backgroundColor: theme.cardBg, color: theme.textPrimary, boxShadow: '0 1px 3px rgba(15,23,42,.12)' } : { color: theme.textSecondary }}>
+              <ClipboardCheck size={14} /> Revisores
+            </button>
+          </div>
+          <h2 className="login-entrada" style={{ color: theme.textPrimary, animationDelay: '0.1s' }}>{revisor ? 'Acceso de revisores' : 'Bienvenido'}</h2>
           <p className="login-entrada" style={{ color: theme.textSecondary, animationDelay: '0.15s', margin: '0 0 28px 0', fontSize: '14px' }}>
-            Ingresa con tu usuario para continuar.
+            {revisor ? 'Ingresa con tu usuario de revisor.' : 'Ingresa con tu usuario para continuar.'}
           </p>
 
           {loginError && (

@@ -1160,13 +1160,16 @@ _rv, _opr = f"rev_{SUF}x", f"opr_{SUF}x"
 c_cm.post("/api/admin/usuarios", headers=_hc, data={"username": _rv, "password": "Prueba2026!", "rol": "revisor"})
 c_cm.post("/api/admin/usuarios", headers=_hc, data={"username": _opr, "password": "Prueba2026!", "rol": "operador"})
 c_rv, c_op = cliente(), cliente()
-_hr = {"Authorization": "Bearer " + c_rv.post("/api/auth/login", json={"username": _rv, "password": "Prueba2026!"}).json()["token"]}
+chk("revisión: el revisor no entra por el acceso general", c_rv.post("/api/auth/login", json={"username": _rv, "password": "Prueba2026!", "portal": "general"}).status_code == 403)
+chk("revisión: un operador no entra por el acceso de revisores", c_op.post("/api/auth/login", json={"username": _opr, "password": "Prueba2026!", "portal": "revisor"}).status_code == 403)
+_hr = {"Authorization": "Bearer " + c_rv.post("/api/auth/login", json={"username": _rv, "password": "Prueba2026!", "portal": "revisor"}).json()["token"]}
 _ho = {"Authorization": "Bearer " + c_op.post("/api/auth/login", json={"username": _opr, "password": "Prueba2026!"}).json()["token"]}
 _r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "r1", "plantilla": "EDOMEX_AP_H_CASADO",
         "datos": dict(DATOS, numero_credito="19" + str(uuid.uuid4().int)[:8], nombre_acreditado=f"REVISADO PRUEBA {_L}", numero_escritura="")}]})
 _idr = _r.json()["resultados"][0]["expediente_id"]
 chk("revisión: sin operadores asignados la bandeja está vacía", c_rv.get("/api/revision/bandeja", headers=_hr).json().get("sin_asignar") is True)
 chk("revisión: un operador no entra a la bandeja", c_op.get("/api/revision/bandeja", headers=_ho).status_code == 403)
+chk("revisión: el administrador no tiene bandeja de revisión", c_cm.get("/api/revision/bandeja", headers=_hc).status_code == 403)
 _r = c_cm.put("/api/revision/admin/asignaciones", headers=_hc, json={"revisor": _rv, "operadores": [_opr]})
 chk("revisión: el admin asigna operadores al revisor", _r.status_code == 200 and _r.json()["operadores"] == [_opr], _r.text[:200])
 _b = c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]

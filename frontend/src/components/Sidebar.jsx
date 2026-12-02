@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BarChart3, ClipboardCheck, Edit3, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
+  BarChart3, ClipboardCheck, Edit3, Home, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
@@ -65,7 +65,7 @@ export default function Sidebar() {
                     Cancelación de Hipotecas
                   </h1>
                   <p style={{ color: theme.textSecondary, margin: 0, fontSize: '11px', fontWeight: '500' }}>
-                    Gestión Notarial
+                    {esRevisor ? 'Portal de revisión' : 'Gestión Notarial'}
                   </p>
                 </div>
               </div>
@@ -240,7 +240,33 @@ export default function Sidebar() {
 
                   </>
                 )}
-                {(esRevisor || esAdmin) && puedeServidor?.('revision') && (
+                {esRevisor && puedeServidor?.('revision') && (
+                  <button
+                    onClick={() => setActiveTab('inicio_revisor')}
+                    data-tab="inicio_revisor"
+                    aria-current={activeTab === 'inicio_revisor' ? 'page' : undefined}
+                    className="nav-item"
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      color: activeTab === 'inicio_revisor' ? '#fff' : theme.textSecondary,
+                      fontWeight: '600',
+                      fontSize: '14px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      textAlign: 'left',
+                      transition: 'color 0.25s ease', position: 'relative', zIndex: 1
+                    }}
+                  >
+                    <Home size={18} /> Inicio
+                  </button>
+                )}
+                {esRevisor && puedeServidor?.('revision') && (
                   <button
                     onClick={() => setActiveTab('revision')}
                     data-tab="revision"

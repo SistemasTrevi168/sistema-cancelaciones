@@ -2,7 +2,8 @@
 Revisión de expedientes.
 
   · El administrador asigna a cada REVISOR uno o varios OPERADORES: el revisor ve todos sus expedientes (también los
-    nuevos) en su «Bandeja de revisión». El administrador ve los de todos.
+    nuevos) en su «Bandeja de revisión». El administrador no revisa: asigna, y recibe las revisiones de lo suyo.
+  · Los revisores entran por su propio acceso («Revisores») y tienen su propio panel.
   · El revisor NO cambia datos ni el Word: los revisa junto a los PDF (y subraya en el Word y en los PDF), hace
     observaciones y decide: «Aprobar» o «Enviar con observaciones».
   · Al dueño del expediente (operador o administrador) le llega el aviso; corrige, marca cada observación como
@@ -59,8 +60,9 @@ def _nombres(db: Session) -> Dict[str, str]:
     return {u.username: (u.nombre_mostrar or u.username) for u in db.query(models.Usuario).all()}
 
 
-def es_revisor_o_admin(usuario: dict) -> bool:
-    return compartir.es_admin(usuario) or (usuario or {}).get("role") == "revisor"
+def es_revisor(usuario: dict) -> bool:
+    """Solo los usuarios de tipo «Revisor» revisan (el administrador asigna, no revisa)."""
+    return (usuario or {}).get("role") == "revisor" and not compartir.es_admin(usuario)
 
 
 def operadores_de(db: Session, revisor: str) -> List[str]:
@@ -69,9 +71,7 @@ def operadores_de(db: Session, revisor: str) -> List[str]:
 
 
 def puede_revisar(db: Session, exp, usuario: dict) -> bool:
-    if compartir.es_admin(usuario):
-        return True
-    return (usuario or {}).get("role") == "revisor" and compartir.revisa_a(db, usuario.get("username"), exp.usuario_propietario)
+    return es_revisor(usuario) and compartir.revisa_a(db, usuario.get("username"), exp.usuario_propietario)
 
 
 def _expediente(db: Session, expediente_id: Any):
@@ -212,18 +212,15 @@ def _observaciones(db: Session, expediente_id: Any) -> List[models.ObservacionRe
 # ---------------------------------------------------------------------------------------------
 @router.get("/bandeja")
 def bandeja(operador: str = Query(""), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
-    """Expedientes para revisar: los de los operadores asignados (el administrador, los de todos)."""
-    if not es_revisor_o_admin(usuario):
-        raise HTTPException(status_code=403, detail="Solo los revisores y los administradores revisan expedientes.")
+    """Expedientes para revisar: los de los operadores asignados al revisor."""
+    if not es_revisor(usuario):
+        raise HTTPException(status_code=403, detail="Solo los revisores revisan expedientes.")
     E = models.Expediente
     q = db.query(E)
-    if compartir.es_admin(usuario):
-        operadores = sorted({u for (u,) in db.query(E.usuario_propietario).distinct().all()})
-    else:
-        operadores = operadores_de(db, usuario["username"])
-        if not operadores:
-            return {"expedientes": [], "operadores": [], "sin_asignar": True}
-        q = q.filter(E.usuario_propietario.in_(operadores))
+    operadores = operadores_de(db, usuario["username"])
+    if not operadores:
+        return {"expedientes": [], "operadores": [], "sin_asignar": True}
+    q = q.filter(E.usuario_propietario.in_(operadores))
     if operador:
         q = q.filter(E.usuario_propietario == operador)
     exps = q.order_by(E.fecha_creacion.desc()).limit(3000).all()

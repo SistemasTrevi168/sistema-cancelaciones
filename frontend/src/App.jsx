@@ -34,6 +34,7 @@ import TabRegistroCompartidos from './components/TabRegistroCompartidos';
 import TabRepartir from './components/TabRepartir';
 import TabTestimonios from './components/TabTestimonios';
 import TabRevision from './components/TabRevision';
+import TabRevisorInicio from './components/TabRevisorInicio';
 import ModalRevision from './components/ModalRevision';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
@@ -233,6 +234,14 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
   const [loginPassword, setLoginPassword] = useState('');
   // «Mantener la sesión activa en este dispositivo» (se recuerda la elección de este navegador)
   const [mantenerSesion, setMantenerSesion] = useState(() => { try { return localStorage.getItem('mantener_sesion') === '1'; } catch { return false; } });
+  // Acceso: «general» (operadores y administradores) o «revisor» (Revisores). Con ?portal=revisores se abre el de revisores.
+  const [portal, setPortal] = useState(() => {
+    try {
+      if (/portal=revisor/i.test(window.location.search)) return 'revisor';
+      return localStorage.getItem('portal_acceso') === 'revisor' ? 'revisor' : 'general';
+    } catch { return 'general'; }
+  });
+  const cambiarPortal = (p) => { setPortal(p); setLoginError(''); try { localStorage.setItem('portal_acceso', p); } catch { /* sin almacenamiento */ } };
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -632,6 +641,7 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
         username: loginUser.trim(),
         password: loginPassword,
         mantener: mantenerSesion,
+        portal,
       });
       try { localStorage.setItem('mantener_sesion', mantenerSesion ? '1' : '0'); } catch { /* sin almacenamiento */ }
 
@@ -2109,7 +2119,9 @@ const handleExcelSubmit = async (e) => {
 
   // El revisor solo ve «Compartidos conmigo» (y Caso Individual mientras edita uno)
   // (se ajusta durante el render, antes de dibujar la pestaña que no le corresponde)
-  if (esRevisor && PESTANAS_OPERADOR.includes(activeTab) && !(activeTab === 'single' && edicionSingle)) setActiveTab(puedeServidor('revision') ? 'revision' : 'compartidos');
+  if (esRevisor && PESTANAS_OPERADOR.includes(activeTab) && !(activeTab === 'single' && edicionSingle)) setActiveTab(puedeServidor('revision') ? 'inicio_revisor' : 'compartidos');
+  // La revisión es solo para los revisores (el administrador asigna y recibe las revisiones de lo suyo)
+  if (!esRevisor && (activeTab === 'revision' || activeTab === 'inicio_revisor')) setActiveTab(esAdmin ? 'history' : 'single');
   // --- CÁLCULOS DINÁMICOS DE FECHAS, SEMANAS Y DÍAS DEL MES ---
   const getWeekOfMonth = (date) => {
     const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -2732,6 +2744,8 @@ const cambiarEstado = async (ids, estado) => {
     loginError,
     loginPassword,
     mantenerSesion,
+    portal,
+    cambiarPortal,
     setMantenerSesion,
     loginUser,
     manualPreviewRef,
@@ -2867,7 +2881,8 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'manual' && <TabManual />}
               {activeTab === 'excel' && (puedeServidor('datos_complementarios') ? <TabComplementarios /> : <TabExcel />)}
               {activeTab === 'testimonios' && puedeServidor('testimonios') && <TabTestimonios />}
-              {activeTab === 'revision' && puedeServidor('revision') && (esAdmin || esRevisor) && <TabRevision />}
+              {activeTab === 'revision' && puedeServidor('revision') && esRevisor && <TabRevision />}
+              {activeTab === 'inicio_revisor' && puedeServidor('revision') && esRevisor && <TabRevisorInicio />}
               {activeTab === 'history' && <TabHistorial />}
               {activeTab === 'compartidos' && <TabHistorial />}
               {activeTab === 'users' && esAdmin && <TabUsuarios />}

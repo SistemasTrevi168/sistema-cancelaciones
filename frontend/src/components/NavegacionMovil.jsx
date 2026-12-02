@@ -19,7 +19,7 @@ const PRINCIPALES = [
 const PRINCIPALES_REVISOR = [
   { id: 'inicio_revisor', nombre: 'Inicio', icono: Home, funcion: 'revision' },
   { id: 'revision', nombre: 'Revisión', icono: ClipboardCheck, funcion: 'revision' },
-  { id: 'compartidos', nombre: 'Compartidos', icono: Inbox },
+  { id: 'historial_revision', nombre: 'Mis revisiones', icono: History, funcion: 'revision' },
 ];
 const MAS = [
   { id: 'compartidos', nombre: 'Compartidos conmigo', detalle: 'Expedientes que otras personas te compartieron', icono: Inbox, compartidos: true },
@@ -40,6 +40,7 @@ const TITULOS_PESTANA = {
   testimonios: 'Convertir a Testimonios',
   revision: 'Bandeja de revisión',
   inicio_revisor: 'Inicio',
+  historial_revision: 'Mis revisiones',
   history: 'Mi Historial',
   compartidos: 'Compartidos conmigo',
   kpis: 'Reportes por Persona',

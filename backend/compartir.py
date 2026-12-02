@@ -82,13 +82,25 @@ def tiene_acceso(db: Session, expediente, usuario: dict, solo_lectura: bool = Fa
     """
     if not usuario or not expediente:
         return False
-    if es_admin(usuario) or expediente.usuario_propietario == usuario.get("username"):
+    if es_admin(usuario):
         return True
-    if solo_lectura and usuario.get("role") == "revisor" and revisa_a(db, usuario.get("username"), expediente.usuario_propietario):
+    # Los revisores NUNCA editan: solo ven (lo de sus operadores asignados o lo que les compartieron)
+    if usuario.get("role") == "revisor":
+        if not solo_lectura:
+            return False
+        if revisa_a(db, usuario.get("username"), expediente.usuario_propietario):
+            return True
+        return compartido_con(db, expediente, usuario.get("username"))
+    if expediente.usuario_propietario == usuario.get("username"):
         return True
+    return compartido_con(db, expediente, usuario.get("username"))
+
+
+def compartido_con(db: Session, expediente, username: str) -> bool:
+    """¿Ese expediente (o todos los de su dueño) se le compartió a ese usuario?"""
     C = models.Compartido
     return db.query(C.id).filter(
-        C.con_usuario == usuario.get("username"),
+        C.con_usuario == username,
         C.propietario == expediente.usuario_propietario,
         or_(C.todos.is_(True), C.expediente_id == str(expediente.id)),
     ).first() is not None

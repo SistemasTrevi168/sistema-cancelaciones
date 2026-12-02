@@ -28,7 +28,8 @@ _VACIOS = {"", "NO_ENCONTRADO", "N/A", "NULL", "NONE", "UNDEFINED", "NO CONSTA"}
 
 def _expediente(db: Session, expediente_id: str, usuario: dict):
     import main
-    return main.obtener_expediente_autorizado(db, expediente_id, usuario)
+    # Ver y comentar no cambia el expediente: el revisor también puede
+    return main.obtener_expediente_autorizado(db, expediente_id, usuario, solo_lectura=True)
 
 
 def _vacio(v: Any) -> bool:

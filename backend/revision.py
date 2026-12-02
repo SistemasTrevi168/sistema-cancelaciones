@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -71,7 +72,45 @@ def operadores_de(db: Session, revisor: str) -> List[str]:
 
 
 def puede_revisar(db: Session, exp, usuario: dict) -> bool:
-    return es_revisor(usuario) and compartir.revisa_a(db, usuario.get("username"), exp.usuario_propietario)
+    """El revisor revisa lo de sus operadores asignados y lo que le compartieron (siempre sin editar)."""
+    if not es_revisor(usuario):
+        return False
+    yo = usuario.get("username")
+    return compartir.revisa_a(db, yo, exp.usuario_propietario) or compartir.compartido_con(db, exp, yo)
+
+
+def _filtro_del_revisor(db: Session, revisor: str):
+    """Condición SQL: expedientes que ese revisor puede revisar (asignados + compartidos con él)."""
+    E, C = models.Expediente, models.Compartido
+    operadores = operadores_de(db, revisor)
+    compartidos = db.query(C).filter(C.con_usuario == revisor).all()
+    duenos_todos = {c.propietario for c in compartidos if c.todos}
+    ids = []
+    for c in compartidos:
+        if not c.todos and c.expediente_id:
+            try:
+                ids.append(uuid.UUID(str(c.expediente_id)))
+            except ValueError:
+                pass
+    condiciones = []
+    if operadores or duenos_todos:
+        condiciones.append(E.usuario_propietario.in_(set(operadores) | duenos_todos))
+    if ids:
+        condiciones.append(E.id.in_(ids))
+    return (or_(*condiciones) if condiciones else None), operadores, duenos_todos
+
+
+def _fila(e, r: Dict[str, Any], nombres: Dict[str, str], alertas: List[str]) -> Dict[str, Any]:
+    d = e.datos_extraidos or {}
+    return {
+        "id": str(e.id), "nombre": d.get("nombre_acreditado") or "", "credito": e.numero_credito,
+        "plantilla": d.get("plantilla_seleccionada") or d.get("plantilla") or "",
+        "operador": e.usuario_propietario, "operador_nombre": nombres.get(e.usuario_propietario, e.usuario_propietario),
+        "fecha": e.fecha_creacion.isoformat() if e.fecha_creacion else None,
+        "estado_expediente": (e.estado or "GENERADO").upper(),
+        "revision": r["estado"], "pendientes": r["pendientes"], "atendidas": r["atendidas"],
+        "alertas": alertas,
+    }
 
 
 def _expediente(db: Session, expediente_id: Any):
@@ -212,15 +251,14 @@ def _observaciones(db: Session, expediente_id: Any) -> List[models.ObservacionRe
 # ---------------------------------------------------------------------------------------------
 @router.get("/bandeja")
 def bandeja(operador: str = Query(""), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
-    """Expedientes para revisar: los de los operadores asignados al revisor."""
+    """Expedientes para revisar: los de los operadores asignados al revisor y los que le compartieron."""
     if not es_revisor(usuario):
         raise HTTPException(status_code=403, detail="Solo los revisores revisan expedientes.")
     E = models.Expediente
-    q = db.query(E)
-    operadores = operadores_de(db, usuario["username"])
-    if not operadores:
+    condicion, operadores, duenos_todos = _filtro_del_revisor(db, usuario["username"])
+    if condicion is None:
         return {"expedientes": [], "operadores": [], "sin_asignar": True}
-    q = q.filter(E.usuario_propietario.in_(operadores))
+    q = db.query(E).filter(condicion)
     if operador:
         q = q.filter(E.usuario_propietario == operador)
     exps = q.order_by(E.fecha_creacion.desc()).limit(3000).all()
@@ -228,20 +266,51 @@ def bandeja(operador: str = Query(""), db: Session = Depends(get_db), usuario: d
     creditos = conteo_creditos(db) if reglas.get("repetido") else None
     resumen = resumen_por_expediente(db, [str(e.id) for e in exps])
     nombres = _nombres(db)
+    filas = [_fila(e, resumen.get(str(e.id), {"estado": "pendiente", "pendientes": 0, "atendidas": 0}), nombres,
+                   [a["titulo"] for a in alertas_de(e, reglas, creditos)]) for e in exps]
+    # Operadores: los asignados y los dueños de lo que le compartieron
+    todos = list(dict.fromkeys(list(operadores) + sorted(duenos_todos) + sorted({e.usuario_propietario for e in exps})))
+    return {"expedientes": filas, "operadores": [{"usuario": o, "nombre": nombres.get(o, o)} for o in todos]}
+
+
+@router.get("/historial")
+def historial(db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """Historial del revisor: los expedientes que YA revisó (aprobó o les mandó observaciones)."""
+    if not es_revisor(usuario):
+        raise HTTPException(status_code=403, detail="Solo los revisores tienen historial de revisiones.")
+    yo = usuario["username"]
+    R, O, E = models.RevisionExpediente, models.ObservacionRevision, models.Expediente
+    decididos = {r.expediente_id: r for r in db.query(R).filter(R.revisor == yo).all()}
+    mis_obs = db.query(O).filter(O.revisor == yo, O.enviada.is_(True)).all()
+    ids = set(decididos) | {o.expediente_id for o in mis_obs}
+    uids = []
+    for i in ids:
+        try:
+            uids.append(uuid.UUID(str(i)))
+        except ValueError:
+            pass
+    exps = db.query(E).filter(E.id.in_(uids)).all() if uids else []
+    resumen = resumen_por_expediente(db, [str(e.id) for e in exps])
+    nombres = _nombres(db)
+    obs_por_exp: Dict[str, List[models.ObservacionRevision]] = {}
+    for o in mis_obs:
+        obs_por_exp.setdefault(o.expediente_id, []).append(o)
     filas = []
     for e in exps:
-        d = e.datos_extraidos or {}
-        r = resumen.get(str(e.id), {"estado": "pendiente", "pendientes": 0, "atendidas": 0})
-        filas.append({
-            "id": str(e.id), "nombre": d.get("nombre_acreditado") or "", "credito": e.numero_credito,
-            "plantilla": d.get("plantilla_seleccionada") or d.get("plantilla") or "",
-            "operador": e.usuario_propietario, "operador_nombre": nombres.get(e.usuario_propietario, e.usuario_propietario),
-            "fecha": e.fecha_creacion.isoformat() if e.fecha_creacion else None,
-            "estado_expediente": (e.estado or "GENERADO").upper(),
-            "revision": r["estado"], "pendientes": r["pendientes"], "atendidas": r["atendidas"],
-            "alertas": [a["titulo"] for a in alertas_de(e, reglas, creditos)],
+        k = str(e.id)
+        f = _fila(e, resumen.get(k, {"estado": "pendiente", "pendientes": 0, "atendidas": 0}), nombres, [])
+        mias = obs_por_exp.get(k, [])
+        r = decididos.get(k)
+        fechas = [x for x in [r.actualizado_en if r else None] + [o.creada_en for o in mias] if x]
+        f.update({
+            "observaciones_enviadas": len(mias),
+            "observaciones_cerradas": sum(1 for o in mias if o.estado == "cerrada"),
+            "revisado_en": max(fechas).isoformat() if fechas else None,
+            "puede_revisar": puede_revisar(db, e, usuario),
         })
-    return {"expedientes": filas, "operadores": [{"usuario": o, "nombre": nombres.get(o, o)} for o in operadores]}
+        filas.append(f)
+    filas.sort(key=lambda x: x["revisado_en"] or "", reverse=True)
+    return {"expedientes": filas}
 
 
 @router.get("/{expediente_id}")

@@ -35,6 +35,7 @@ import TabRepartir from './components/TabRepartir';
 import TabTestimonios from './components/TabTestimonios';
 import TabRevision from './components/TabRevision';
 import TabRevisorInicio from './components/TabRevisorInicio';
+import TabHistorialRevision from './components/TabHistorialRevision';
 import ModalRevision from './components/ModalRevision';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
@@ -1001,7 +1002,7 @@ const handlePreviewExcel = async (file) => {
     const que = {
       admin: 'Podrá ver Usuarios, Reportes y Respaldos, y administrar cuentas.',
       operador: 'Podrá hacer expedientes (Caso Individual, Carga Masiva, etc.) y compartirlos.',
-      revisor: 'Solo verá los expedientes que le compartan, para revisarlos, editarlos, cambiar su estado y descargarlos. Ya no podrá hacer expedientes nuevos.',
+      revisor: 'Entrará por el acceso de Revisores: solo revisa (subraya y hace observaciones) los expedientes de sus operadores asignados o que le compartan. No crea ni edita expedientes.',
     }[nuevo];
     if (!(await confirmar(`¿Cambiar a ${nombre} de ${ROL_TXT[antes]} a ${ROL_TXT[nuevo]}?\n\n${que}\n\nSi tiene la sesión abierta, tendrá que volver a entrar.`,
       { titulo: 'Cambiar tipo de usuario', textoConfirmar: `Sí, hacerlo ${ROL_TXT[nuevo]}`, peligro: nuevo === 'admin' }))) return;
@@ -2089,6 +2090,8 @@ const handleExcelSubmit = async (e) => {
   const irAComentarios = (datosAviso) => {
     const id = datosAviso?.expediente_id;
     if (!id) return;
+    // El revisor ve el expediente en su revisión (no tiene «Compartidos conmigo»)
+    if (currentUser?.role === 'revisor' && !currentUser?.es_admin) { setRevisionAbrir(String(id)); if (activeTab !== 'revision') cambiarPestana('revision'); return; }
     const destino = datosAviso.propietario && datosAviso.propietario !== currentUser?.username ? 'compartidos' : 'history';
     if (destino === 'compartidos') setHayCompartidos(true);
     setComentariosPendientes({ id: String(id), credito: datosAviso.credito });
@@ -2117,11 +2120,11 @@ const handleExcelSubmit = async (e) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, currentUser?.username, funcionesServidor]);
 
-  // El revisor solo ve «Compartidos conmigo» (y Caso Individual mientras edita uno)
+  // El revisor nunca edita: solo tiene su Inicio, la Bandeja de revisión y Mis revisiones
   // (se ajusta durante el render, antes de dibujar la pestaña que no le corresponde)
-  if (esRevisor && PESTANAS_OPERADOR.includes(activeTab) && !(activeTab === 'single' && edicionSingle)) setActiveTab(puedeServidor('revision') ? 'inicio_revisor' : 'compartidos');
+  if (esRevisor && (PESTANAS_OPERADOR.includes(activeTab) || activeTab === 'compartidos')) setActiveTab('inicio_revisor');
   // La revisión es solo para los revisores (el administrador asigna y recibe las revisiones de lo suyo)
-  if (!esRevisor && (activeTab === 'revision' || activeTab === 'inicio_revisor')) setActiveTab(esAdmin ? 'history' : 'single');
+  if (!esRevisor && ['revision', 'inicio_revisor', 'historial_revision'].includes(activeTab)) setActiveTab(esAdmin ? 'history' : 'single');
   // --- CÁLCULOS DINÁMICOS DE FECHAS, SEMANAS Y DÍAS DEL MES ---
   const getWeekOfMonth = (date) => {
     const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -2783,7 +2786,7 @@ const cambiarEstado = async (ids, estado) => {
     revisionAbrir,
     setRevisionAbrir,
     abrirRevision: (id) => setRevisionModal(String(id)),
-    irACompartidos: () => { setHayCompartidos(true); if (activeTab === 'compartidos') cargarHistorialUsuario('compartidos'); else cambiarPestana('compartidos'); },
+    irACompartidos: () => { if (esRevisor) { cambiarPestana('revision'); return; } setHayCompartidos(true); if (activeTab === 'compartidos') cargarHistorialUsuario('compartidos'); else cambiarPestana('compartidos'); },
     setArchivoExcel,
     setCargando,
     setExpedientes,
@@ -2883,8 +2886,9 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'testimonios' && puedeServidor('testimonios') && <TabTestimonios />}
               {activeTab === 'revision' && puedeServidor('revision') && esRevisor && <TabRevision />}
               {activeTab === 'inicio_revisor' && puedeServidor('revision') && esRevisor && <TabRevisorInicio />}
+              {activeTab === 'historial_revision' && puedeServidor('revision') && esRevisor && <TabHistorialRevision />}
               {activeTab === 'history' && <TabHistorial />}
-              {activeTab === 'compartidos' && <TabHistorial />}
+              {activeTab === 'compartidos' && !esRevisor && <TabHistorial />}
               {activeTab === 'users' && esAdmin && <TabUsuarios />}
               {activeTab === 'kpis' && esAdmin && <TabKpis />}
               {activeTab === 'registro' && esAdmin && <TabRegistroCompartidos />}

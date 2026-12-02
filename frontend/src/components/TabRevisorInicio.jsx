@@ -33,11 +33,11 @@ export default function TabRevisorInicio() {
       <div style={tarjeta}>
         <h2 style={{ margin: 0, fontSize: 21, color: theme.textPrimary, display: 'flex', gap: 10, alignItems: 'center' }}><ClipboardCheck size={22} color={theme.accent} /> Hola{nombre ? `, ${nombre}` : ''}</h2>
         <p style={{ margin: '4px 0 0', fontSize: 13.5, color: theme.textSecondary }}>
-          Este es tu panel de revisión. Revisas los expedientes de {porOperador.length} operador(es) asignado(s); no cambias sus datos, solo haces observaciones o los apruebas.
+          Este es tu panel de revisión. Revisas los expedientes de {porOperador.length} operador(es) (asignados o que te compartieron); no cambias sus datos, solo haces observaciones o los apruebas.
         </p>
         {datos.sin_asignar && (
           <div style={{ marginTop: 14, padding: '12px 14px', borderRadius: 12, backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', fontSize: 13.5 }}>
-            Todavía no tienes operadores asignados. Pídele a un administrador que te los asigne.
+            Todavía no tienes operadores asignados ni expedientes compartidos. Pídele a un administrador que te los asigne o te los comparta.
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginTop: 16 }}>

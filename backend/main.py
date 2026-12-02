@@ -99,8 +99,9 @@ def es_admin(usuario: dict) -> bool:
     return bool(usuario and usuario.get("es_admin"))
 
 
-def obtener_expediente_autorizado(db: Session, expediente_id: str, usuario: dict):
-    """Busca el expediente y verifica que pertenezca al usuario (o que sea admin)."""
+def obtener_expediente_autorizado(db: Session, expediente_id: str, usuario: dict, solo_lectura: bool = False):
+    """Busca el expediente y verifica que pertenezca al usuario (o que sea admin).
+    solo_lectura=True: también lo ve un revisor (los revisores nunca editan)."""
     try:
         uuid_val = uuid.UUID(str(expediente_id))
     except ValueError:
@@ -110,7 +111,7 @@ def obtener_expediente_autorizado(db: Session, expediente_id: str, usuario: dict
     if not expediente:
         raise HTTPException(status_code=404, detail="Expediente no encontrado")
 
-    if not compartir.tiene_acceso(db, expediente, usuario):
+    if not compartir.tiene_acceso(db, expediente, usuario, solo_lectura=solo_lectura):
         # Se responde 404 para no revelar que el expediente existe
         raise HTTPException(status_code=404, detail="Expediente no encontrado")
     return expediente
@@ -1204,7 +1205,7 @@ def expedientes_compartidos_conmigo(db: Session = Depends(get_db), sesion: dict 
 def solo_operadores(sesion: dict):
     """Los usuarios de revisión no crean expedientes: solo revisan los que les comparten."""
     if compartir.es_revisor(sesion):
-        raise HTTPException(status_code=403, detail="Tu usuario es de revisión: solo puedes revisar, editar y descargar los expedientes que te comparten.")
+        raise HTTPException(status_code=403, detail="Tu usuario es de revisión: solo revisas (subrayas y haces observaciones); no creas ni editas expedientes.")
 
 
 @app.post("/api/expedientes/procesar")
@@ -2325,7 +2326,7 @@ def bitacora_expediente(
     db: Session = Depends(get_db),
     sesion: dict = Depends(require_user),
 ):
-    expediente = obtener_expediente_autorizado(db, expediente_id, sesion)
+    expediente = obtener_expediente_autorizado(db, expediente_id, sesion, solo_lectura=True)
     filas = (db.query(models.Actividad).filter(models.Actividad.expediente_id == str(expediente.id))
              .order_by(models.Actividad.creado_en.asc(), models.Actividad.id.asc()).all())
     nombres = {u.username: (u.nombre_mostrar or u.username) for u in db.query(models.Usuario).all()}

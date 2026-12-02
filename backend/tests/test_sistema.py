@@ -421,12 +421,16 @@ with cliente() as c_sh:
     chk("compartidos: el revisor ve esos dos", vistos == set(ids[:2]), vistos)
     chk("compartidos: no ve el tercero", c_sh.get(f"/api/expedientes/{ids[2]}/bitacora", headers=h_r).status_code == 404)
     r = c_sh.put(f"/api/expedientes/{ids[0]}/estado", headers=h_r, json={"estado": "REVISADO"})
-    chk("revisor: cambia el estado", r.status_code == 200 and r.json()["estado"] == "REVISADO", r.text[:200])
+    chk("revisor: NO cambia el estado de un compartido", r.status_code == 404, r.status_code)
     r = c_sh.post(f"/api/expedientes/{ids[0]}/generar-word", headers=h_r, json={"datos": {}})
-    chk("revisor: descarga el Word", r.status_code == 200 and len(r.content) > 1000, r.status_code)
+    chk("revisor: no regenera el Word (lo ve en su revisión)", r.status_code == 404, r.status_code)
+    chk("revisor: ve la bitácora de un compartido", c_sh.get(f"/api/expedientes/{ids[0]}/bitacora", headers=h_r).status_code == 200)
+    chk("revisor: un compartido aparece en su bandeja", ids[0] in {x["id"] for x in c_sh.get("/api/revision/bandeja", headers=h_r).json()["expedientes"]})
+    chk("revisor: puede observar un compartido", c_sh.get(f"/api/revision/{ids[0]}", headers=h_r).json().get("puede_revisar") is True)
     r = c_sh.post("/api/expedientes/guardar", headers=h_r, json={"expedientes": [{"ref": "e", "actualizar": ids[0], "tipo_edicion": "editar",
         "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": f"160{SUF[:7]}".ljust(10, "1")[:10], "nombre_acreditado": "COMPARTIDO EDITADO"}}]})
-    chk("revisor: edita un compartido", r.status_code == 200 and r.json().get("actualizados") == 1, r.text[:200])
+    chk("revisor: NO edita un compartido", not (r.status_code == 200 and r.json().get("actualizados") == 1), r.text[:200])
+    chk("revisor: NO edita un compartido (editar)", c_sh.put(f"/api/expedientes/{ids[0]}/editar", headers=h_r, json={"datos": {"monto_credito": "$1.00"}}).status_code in (403, 404))
     from database import SessionLocal as _SL3  # noqa: E402
     import models as _m3  # noqa: E402
     _d3 = _SL3()
@@ -437,7 +441,7 @@ with cliente() as c_sh:
     acc = c_sh.get(f"/api/compartir/expediente/{ids[0]}", headers=h_adm).json()
     chk("accesos de un expediente", len(acc) == 1 and acc[0]["usuario"] == rev and acc[0]["directo"], acc)
     tipos = [e["tipo"] for e in c_sh.get(f"/api/expedientes/{ids[0]}/bitacora", headers=h_p).json()["eventos"]]
-    chk("bitácora: compartir, estado y edición del revisor", "compartir" in tipos and "estado" in tipos and "editar" in tipos, tipos)
+    chk("bitácora: compartir, sin cambios del revisor", "compartir" in tipos and "estado" not in tipos and "editar" not in tipos, tipos)
     # Otro operador tampoco puede compartir
     h_o = entrar_como(otro, "Prueba2026!")
     r = c_sh.post("/api/compartir", headers=h_o, json={"ids": ids, "usuarios": [rev]})
@@ -1203,6 +1207,10 @@ chk("revisión: aprobar cierra las observaciones", _r.json()["estado"] == "aprob
 _dat = _fh["datos_extraidos"]
 c_op.put(f"/api/expedientes/{_idr}/editar", headers=_ho, json={"datos": dict(_dat, monto_credito="$160,000.00")})
 chk("revisión: si editan uno aprobado, vuelve a pendiente", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["estado"] == "pendiente")
+_hv = c_rv.get("/api/revision/historial", headers=_hr).json()["expedientes"]
+_fv = next((x for x in _hv if x["id"] == _idr), None)
+chk("revisión: el historial del revisor tiene lo que ya revisó", _fv is not None and _fv["observaciones_enviadas"] == 1 and _fv["revisado_en"], str(_hv)[:300])
+chk("revisión: un operador no tiene historial de revisor", c_op.get("/api/revision/historial", headers=_ho).status_code == 403)
 _r = c_cm.put("/api/revision/admin/reglas", headers=_hc, json={"escritura": False})
 _fb = next(x for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"] if x["id"] == _idr)
 chk("revisión: el admin apaga una alerta", not any("escritura" in a.lower() for a in _fb["alertas"]), _fb["alertas"])

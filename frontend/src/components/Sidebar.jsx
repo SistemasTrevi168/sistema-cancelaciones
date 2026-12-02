@@ -293,7 +293,33 @@ export default function Sidebar() {
                     {(notificaciones?.lista || []).some((x) => !x.leida && x.tipo === 'revision' && x.datos?.accion === 'corregido') && <span className="punto-nuevo" title="Hay expedientes corregidos por revisar" />}
                   </button>
                 )}
-                {(esRevisor || verCompartidos) && (
+                {esRevisor && puedeServidor?.('revision') && (
+                  <button
+                    onClick={() => setActiveTab('historial_revision')}
+                    data-tab="historial_revision"
+                    aria-current={activeTab === 'historial_revision' ? 'page' : undefined}
+                    className="nav-item"
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      color: activeTab === 'historial_revision' ? '#fff' : theme.textSecondary,
+                      fontWeight: '600',
+                      fontSize: '14px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      textAlign: 'left',
+                      transition: 'color 0.25s ease', position: 'relative', zIndex: 1
+                    }}
+                  >
+                    <History size={18} /> Mis revisiones
+                  </button>
+                )}
+                {!esRevisor && verCompartidos && (
                   <>
                 <button
                   onClick={() => setActiveTab('compartidos')}

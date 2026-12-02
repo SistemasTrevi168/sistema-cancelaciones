@@ -1137,6 +1137,24 @@ _r = c_cm.post(f"/api/expedientes/{_ids[2]}/usar-plantilla", headers=_hc)
 chk("volver a la plantilla: deja de usar el Word subido", _r.status_code == 200 and _r.json()["expediente"]["word_subido"] is False
     and "CAMBIO A MANO" not in texto_word(c_cm.post(f"/api/expedientes/{_ids[2]}/generar-word", headers=_hc, json={}).content), _r.text[:200])
 
+# --- Inmueble: sin «SIN DENOMINACIÓN / SIN MUNICIPIO…» y sin datos repetidos ---
+import inmueble as _inm  # noqa: E402
+_ti = _inm.redactar_inmueble({"1_vivienda": "CASA 12-B", "4_lote": "8", "5_manzana": "X", "10_no_exterior": "S/N", "9_calle": "AVENIDA GERANIOS",
+                              "11_denominacion_del_inmueble": "SIN DENOMINACIÓN", "13_colonia": "HACIENDA REAL", "15_municipio": "SIN MUNICIPIO", "17_estado": "MÉXICO"})
+chk("inmueble: no escribe «SIN DENOMINACIÓN», «SIN MUNICIPIO» ni «S/N»", "SIN " not in _ti and "S/N" not in _ti and "MUNICIPIO" not in _ti and "HACIENDA REAL" in _ti, _ti)
+_ti = _inm.redactar_inmueble({"1_vivienda": "12", "4_lote": "8", "5_manzana": "15", "9_calle": "CALLE ROBLES MZ. 15 LOTE 8", "13_colonia": "LAS FLORES", "15_municipio": "TECAMAC"})
+chk("inmueble: la manzana y el lote repetidos en la calle salen una sola vez", _ti.count("MANZANA") == 1 and _ti.count("LOTE") == 1 and "CALLE ROBLES," in _ti, _ti)
+_ti = _inm.redactar_inmueble({"1_vivienda": "DEPARTAMENTO 2", "11_denominacion_del_inmueble": "FRACCIONAMIENTO LAS AMÉRICAS", "13_colonia": "LAS AMÉRICAS", "15_municipio": "ECATEPEC"})
+chk("inmueble: denominación y colonia iguales no se repiten", _ti.count("AMÉRICAS") == 1, _ti)
+_den = "LA VIVIENDA DE INTERES SOCIAL NUMERO 003 NUCLEO 16 MANZANA B EDIFICIO 52 DEL MODULO HABITACIONAL JOSE MARIA MORELOS Y PAVON"
+_ti = _inm.redactar_inmueble({"1_vivienda": "003", "2_uso_de_suelo": "HABITACIONAL", "5_manzana": "B", "9_calle": "NO CONSTA", "11_denominacion_del_inmueble": _den})
+chk("inmueble: denominación con la descripción completa (vivienda y manzana una sola vez)",
+    _ti == 'LA VIVIENDA HABITACIONAL DE INTERÉS SOCIAL MARCADA CON EL NÚMERO TRES, MANZANA "B", NÚCLEO DIECISÉIS, EDIFICIO CINCUENTA Y DOS, DEL MÓDULO HABITACIONAL JOSE MARIA MORELOS Y PAVON', _ti)
+_ti = _inm.redactar_inmueble({"11_denominacion_del_inmueble": _den, "15_municipio": "ECATEPEC"})
+chk("inmueble: si no viene «Vivienda», el número se toma de la denominación", _ti.startswith("LA VIVIENDA DE INTERÉS SOCIAL MARCADA CON EL NÚMERO TRES, NÚCLEO DIECISÉIS, MANZANA"), _ti)
+chk("inmueble: al leer la constancia, «Sin denominación» queda vacío", main._valor_inmueble("Sin denominación") == "" and main._valor_inmueble("SIN MUNICIPIO") == ""
+    and main._valor_inmueble("SINALOA") == "SINALOA")
+
 print()
 if FALLAS:
     print(f"HAY {len(FALLAS)} FALLA(S): {', '.join(FALLAS)}")

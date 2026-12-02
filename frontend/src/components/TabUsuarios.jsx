@@ -14,6 +14,7 @@ import { useApp } from '../AppContext';
 import Avatar from './Avatar';
 import PanelRespaldos from './PanelRespaldos';
 import PanelPdfs from './PanelPdfs';
+import PanelRevisores from './PanelRevisores';
 import PerfilUsuario from './PerfilUsuario';
 import ModalEditarUsuario from './ModalEditarUsuario';
 
@@ -403,6 +404,7 @@ export default function TabUsuarios() {
               </div>
             </div>
 {editando && <ModalEditarUsuario usuario={editando} onCerrar={() => setEditando(null)} onGuardado={alGuardarEdicion} />}
+{puedeServidor('revision') && <PanelRevisores recargar={usuariosLista.map((u) => `${u.username}:${tipoDe(u)}`).join(',')} />}
 <PanelRespaldos />
 <PanelPdfs />
 </>

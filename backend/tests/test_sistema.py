@@ -1155,6 +1155,56 @@ chk("inmueble: si no viene «Vivienda», el número se toma de la denominación"
 chk("inmueble: al leer la constancia, «Sin denominación» queda vacío", main._valor_inmueble("Sin denominación") == "" and main._valor_inmueble("SIN MUNICIPIO") == ""
     and main._valor_inmueble("SINALOA") == "SINALOA")
 
+# --- Revisión: revisores con operadores asignados, observaciones y avisos al dueño ---
+_rv, _opr = f"rev_{SUF}x", f"opr_{SUF}x"
+c_cm.post("/api/admin/usuarios", headers=_hc, data={"username": _rv, "password": "Prueba2026!", "rol": "revisor"})
+c_cm.post("/api/admin/usuarios", headers=_hc, data={"username": _opr, "password": "Prueba2026!", "rol": "operador"})
+c_rv, c_op = cliente(), cliente()
+_hr = {"Authorization": "Bearer " + c_rv.post("/api/auth/login", json={"username": _rv, "password": "Prueba2026!"}).json()["token"]}
+_ho = {"Authorization": "Bearer " + c_op.post("/api/auth/login", json={"username": _opr, "password": "Prueba2026!"}).json()["token"]}
+_r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "r1", "plantilla": "EDOMEX_AP_H_CASADO",
+        "datos": dict(DATOS, numero_credito="19" + str(uuid.uuid4().int)[:8], nombre_acreditado=f"REVISADO PRUEBA {_L}", numero_escritura="")}]})
+_idr = _r.json()["resultados"][0]["expediente_id"]
+chk("revisión: sin operadores asignados la bandeja está vacía", c_rv.get("/api/revision/bandeja", headers=_hr).json().get("sin_asignar") is True)
+chk("revisión: un operador no entra a la bandeja", c_op.get("/api/revision/bandeja", headers=_ho).status_code == 403)
+_r = c_cm.put("/api/revision/admin/asignaciones", headers=_hc, json={"revisor": _rv, "operadores": [_opr]})
+chk("revisión: el admin asigna operadores al revisor", _r.status_code == 200 and _r.json()["operadores"] == [_opr], _r.text[:200])
+_b = c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]
+_fb = next((x for x in _b if x["id"] == _idr), None)
+chk("revisión: el revisor ve los expedientes de su operador, con alertas", _fb is not None and _fb["revision"] == "pendiente"
+    and any("escritura" in a.lower() for a in _fb["alertas"]) and any("cónyuge" in a.lower() for a in _fb["alertas"]), _fb)
+chk("revisión: el revisor no puede editar el expediente", c_rv.put(f"/api/expedientes/{_idr}/editar", headers=_hr, json={"datos": {"monto_credito": "$1.00"}}).status_code == 404)
+chk("revisión: el revisor sí ve el Word", c_rv.get(f"/api/revision/{_idr}/word", headers=_hr).status_code == 200)
+c_rv.put(f"/api/revision/{_idr}/marcas-word", headers=_hr, json={"marcas": [{"id": "m1", "texto": "diez de septiembre", "n": 0, "color": "rosa"}]})
+_o = c_rv.post(f"/api/revision/{_idr}/observaciones", headers=_hr, json={"campo": "Fecha de escritura", "texto": "Falta el número de escritura.",
+       "documento": "word", "marca": {"id": "m1", "texto": "diez de septiembre", "color": "rosa"}}).json()["observacion"]
+chk("revisión: el dueño no ve las observaciones antes de que se envíen", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["observaciones"] == [])
+_r = c_rv.post(f"/api/revision/{_idr}/decision", headers=_hr, json={"decision": "observaciones"})
+chk("revisión: enviar con observaciones", _r.status_code == 200 and _r.json()["estado"] == "con_observaciones", _r.text[:200])
+_ns = c_op.get("/api/notificaciones", headers=_ho).json()
+_ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns
+chk("revisión: al dueño le llega el aviso", any(n.get("tipo") == "revision" and (n.get("datos") or {}).get("expediente_id") == _idr for n in _ns), str(_ns)[:300])
+_fh = next(h for h in c_op.get("/api/expedientes", headers=_ho).json() if h["id"] == _idr)
+chk("revisión: Mi Historial del dueño muestra «con observaciones»", (_fh.get("revision") or {}).get("estado") == "con_observaciones" and _fh["revision"]["pendientes"] == 1, _fh.get("revision"))
+chk("revisión: no se regresa con observaciones pendientes", c_op.post(f"/api/revision/{_idr}/regresar", headers=_ho).status_code == 400)
+c_op.post(f"/api/revision/observaciones/{_o['id']}/atender", headers=_ho, json={"respuesta": "Ya la puse"})
+_r = c_op.post(f"/api/revision/{_idr}/regresar", headers=_ho)
+chk("revisión: el dueño atiende y lo regresa como «corregido»", _r.status_code == 200 and _r.json()["estado"] == "corregido", _r.text[:200])
+_ns = c_rv.get("/api/notificaciones", headers=_hr).json()
+_ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns
+chk("revisión: al revisor le llega que ya se corrigió", any((n.get("datos") or {}).get("accion") == "corregido" for n in _ns))
+_r = c_rv.post(f"/api/revision/{_idr}/decision", headers=_hr, json={"decision": "aprobar"})
+_d = c_op.get(f"/api/revision/{_idr}", headers=_ho).json()
+chk("revisión: aprobar cierra las observaciones", _r.json()["estado"] == "aprobado" and all(o["estado"] == "cerrada" for o in _d["observaciones"])
+    and _d["marcas_word"][0]["texto"] == "diez de septiembre", _d)
+_dat = _fh["datos_extraidos"]
+c_op.put(f"/api/expedientes/{_idr}/editar", headers=_ho, json={"datos": dict(_dat, monto_credito="$160,000.00")})
+chk("revisión: si editan uno aprobado, vuelve a pendiente", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["estado"] == "pendiente")
+_r = c_cm.put("/api/revision/admin/reglas", headers=_hc, json={"escritura": False})
+_fb = next(x for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"] if x["id"] == _idr)
+chk("revisión: el admin apaga una alerta", not any("escritura" in a.lower() for a in _fb["alertas"]), _fb["alertas"])
+c_cm.put("/api/revision/admin/reglas", headers=_hc, json={"escritura": True})
+
 print()
 if FALLAS:
     print(f"HAY {len(FALLAS)} FALLA(S): {', '.join(FALLAS)}")

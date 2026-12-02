@@ -33,6 +33,8 @@ import TabKpis from './components/TabKpis';
 import TabRegistroCompartidos from './components/TabRegistroCompartidos';
 import TabRepartir from './components/TabRepartir';
 import TabTestimonios from './components/TabTestimonios';
+import TabRevision from './components/TabRevision';
+import ModalRevision from './components/ModalRevision';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
 import NavegacionMovil from './components/NavegacionMovil';
@@ -2058,6 +2060,20 @@ const handleExcelSubmit = async (e) => {
     }
   };
 
+  // Revisión: el revisor abre el expediente en su bandeja; el dueño ve las observaciones en una ventana
+  const [revisionAbrir, setRevisionAbrir] = useState(null); // id para abrir en la Bandeja de revisión
+  const [revisionModal, setRevisionModal] = useState(null); // id para la ventana del dueño
+  const irARevision = (datosAviso) => {
+    const id = datosAviso?.expediente_id;
+    if (!id) return;
+    if (datosAviso.accion === 'corregido') {
+      setRevisionAbrir(String(id));
+      if (activeTab !== 'revision') cambiarPestana('revision');
+    } else {
+      setRevisionModal(String(id));
+    }
+  };
+
   // Comentarios: abrir los de un expediente desde una notificación (se abre en Mi Historial o en Compartidos)
   const [comentariosPendientes, setComentariosPendientes] = useState(null); // { id, t }
   const irAComentarios = (datosAviso) => {
@@ -2093,7 +2109,7 @@ const handleExcelSubmit = async (e) => {
 
   // El revisor solo ve «Compartidos conmigo» (y Caso Individual mientras edita uno)
   // (se ajusta durante el render, antes de dibujar la pestaña que no le corresponde)
-  if (esRevisor && PESTANAS_OPERADOR.includes(activeTab) && !(activeTab === 'single' && edicionSingle)) setActiveTab('compartidos');
+  if (esRevisor && PESTANAS_OPERADOR.includes(activeTab) && !(activeTab === 'single' && edicionSingle)) setActiveTab(puedeServidor('revision') ? 'revision' : 'compartidos');
   // --- CÁLCULOS DINÁMICOS DE FECHAS, SEMANAS Y DÍAS DEL MES ---
   const getWeekOfMonth = (date) => {
     const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -2749,6 +2765,10 @@ const cambiarEstado = async (ids, estado) => {
     comentariosPendientes,
     setComentariosPendientes,
     irAComentarios,
+    irARevision,
+    revisionAbrir,
+    setRevisionAbrir,
+    abrirRevision: (id) => setRevisionModal(String(id)),
     irACompartidos: () => { setHayCompartidos(true); if (activeTab === 'compartidos') cargarHistorialUsuario('compartidos'); else cambiarPestana('compartidos'); },
     setArchivoExcel,
     setCargando,
@@ -2847,6 +2867,7 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'manual' && <TabManual />}
               {activeTab === 'excel' && (puedeServidor('datos_complementarios') ? <TabComplementarios /> : <TabExcel />)}
               {activeTab === 'testimonios' && puedeServidor('testimonios') && <TabTestimonios />}
+              {activeTab === 'revision' && puedeServidor('revision') && (esAdmin || esRevisor) && <TabRevision />}
               {activeTab === 'history' && <TabHistorial />}
               {activeTab === 'compartidos' && <TabHistorial />}
               {activeTab === 'users' && esAdmin && <TabUsuarios />}
@@ -2864,6 +2885,7 @@ const cambiarEstado = async (ids, estado) => {
 
       {/* MODAL DE CIERRE DE SESIÓN */}
       {showLogoutModal && <LogoutModal />}
+      {revisionModal && <ModalRevision id={revisionModal} onCerrar={() => setRevisionModal(null)} onCambio={() => { if (activeTab === 'history') cargarHistorialUsuario('history'); }} />}
       {modalCompartir && (
         <ModalCompartir {...modalCompartir} onCerrar={() => setModalCompartir(null)}
           onListo={() => { modalCompartir.onListo?.(); if (activeTab === 'history') cargarHistorialUsuario('history'); }} />

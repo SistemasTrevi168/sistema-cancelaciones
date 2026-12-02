@@ -103,13 +103,13 @@ def _borrar(clave: str):
 
 # ---------------- Utilidades ----------------
 
-def _expediente_autorizado(db: Session, expediente_id: str, usuario: dict):
+def _expediente_autorizado(db: Session, expediente_id: str, usuario: dict, solo_lectura: bool = False):
     try:
         uid = uuid.UUID(str(expediente_id))
     except ValueError:
         raise HTTPException(status_code=400, detail="ID de expediente inválido")
     exp = db.query(models.Expediente).filter(models.Expediente.id == uid).first()
-    if not exp or not compartir.tiene_acceso(db, exp, usuario):
+    if not exp or not compartir.tiene_acceso(db, exp, usuario, solo_lectura=solo_lectura):
         raise HTTPException(status_code=404, detail="Expediente no encontrado")
     return exp
 
@@ -164,7 +164,7 @@ def guardar_pdf(db: Session, exp, tipo: str, nombre: str, contenido: bytes, usua
 
 @router.get("/api/expedientes/{expediente_id}/documentos")
 def listar(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
-    _expediente_autorizado(db, expediente_id, usuario)
+    _expediente_autorizado(db, expediente_id, usuario, solo_lectura=True)  # el revisor también los ve
     if not configurado():
         return {"configurado": False, "documentos": []}
     # Uno por tipo: el más reciente
@@ -277,7 +277,7 @@ def archivo(documento_id: str, db: Session = Depends(get_db), usuario: dict = De
     d = db.query(models.Documento).filter(models.Documento.id == str(documento_id), models.Documento.borrado_en.is_(None)).first()
     if not d:
         raise HTTPException(status_code=404, detail="Documento no encontrado")
-    _expediente_autorizado(db, d.expediente_id, usuario)
+    _expediente_autorizado(db, d.expediente_id, usuario, solo_lectura=True)  # el revisor también los abre
     try:
         contenido = _bajar(d.clave)
     except HTTPException:

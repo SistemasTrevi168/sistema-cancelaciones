@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BarChart3, Edit3, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
+  BarChart3, ClipboardCheck, Edit3, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
@@ -239,6 +239,33 @@ export default function Sidebar() {
                 </button>
 
                   </>
+                )}
+                {(esRevisor || esAdmin) && puedeServidor?.('revision') && (
+                  <button
+                    onClick={() => setActiveTab('revision')}
+                    data-tab="revision"
+                    aria-current={activeTab === 'revision' ? 'page' : undefined}
+                    className="nav-item"
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      color: activeTab === 'revision' ? '#fff' : theme.textSecondary,
+                      fontWeight: '600',
+                      fontSize: '14px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      textAlign: 'left',
+                      transition: 'color 0.25s ease', position: 'relative', zIndex: 1
+                    }}
+                  >
+                    <ClipboardCheck size={18} /> Bandeja de revisión
+                    {(notificaciones?.lista || []).some((x) => !x.leida && x.tipo === 'revision' && x.datos?.accion === 'corregido') && <span className="punto-nuevo" title="Hay expedientes corregidos por revisar" />}
+                  </button>
                 )}
                 {(esRevisor || verCompartidos) && (
                   <>

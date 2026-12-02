@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BarChart3, ChevronRight, Edit3, FileSpreadsheet, FileStack, FileText, FolderPlus, History, Inbox, LayoutDashboard, LayoutGrid, LogOut, Moon, Send, Share2, Sun, UserCog, Users, X } from 'lucide-react';
+import { BarChart3, ChevronRight, ClipboardCheck, Edit3, FileSpreadsheet, FileStack, FileText, FolderPlus, History, Inbox, LayoutDashboard, LayoutGrid, LogOut, Moon, Send, Share2, Sun, UserCog, Users, X } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
 import CampanaNotificaciones from './CampanaNotificaciones';
@@ -17,6 +17,7 @@ const PRINCIPALES = [
 ];
 // Usuario de revisión: solo ve los expedientes que le comparten
 const PRINCIPALES_REVISOR = [
+  { id: 'revision', nombre: 'Revisión', icono: ClipboardCheck, funcion: 'revision' },
   { id: 'compartidos', nombre: 'Compartidos', icono: Inbox },
 ];
 const MAS = [
@@ -24,6 +25,7 @@ const MAS = [
   { id: 'excel', nombre: 'Datos complementarios', detalle: 'Llenar EXP., escritura, volumen y fecha desde el Excel', icono: FileSpreadsheet, funcion: 'datos_complementarios' },
   { id: 'excel', nombre: 'Carga Excel / Lote', detalle: 'Generar varios expedientes desde un Excel', icono: FileSpreadsheet, sinFuncion: 'datos_complementarios' },
   { id: 'testimonios', nombre: 'Convertir a Testimonios', detalle: 'Pasar Word al formato de testimonio', icono: FileStack, funcion: 'testimonios' },
+  { id: 'revision', nombre: 'Bandeja de revisión', detalle: 'Revisar los expedientes y hacer observaciones', icono: ClipboardCheck, admin: true, funcion: 'revision' },
   { id: 'panel', nombre: 'Panel de inicio', detalle: 'Cómo va el trabajo del equipo hoy', icono: LayoutDashboard, admin: true, funcion: 'panel_admin' },
   { id: 'kpis', nombre: 'Reportes por Persona', detalle: 'Rendimiento de cada usuario', icono: BarChart3, admin: true },
   { id: 'repartir', nombre: 'Repartir expedientes', detalle: 'Compartir los expedientes de un operador con otras personas', icono: Send, admin: true, funcion: 'compartir_solo_admin' },
@@ -36,6 +38,7 @@ const TITULOS_PESTANA = {
   manual: 'Captura Manual',
   excel: 'Datos complementarios',
   testimonios: 'Convertir a Testimonios',
+  revision: 'Bandeja de revisión',
   history: 'Mi Historial',
   compartidos: 'Compartidos conmigo',
   kpis: 'Reportes por Persona',
@@ -84,7 +87,7 @@ export default function NavegacionMovil() {
   };
 
   const masVisibles = esRevisor ? [] : MAS.filter((m) => (!m.admin || esAdmin) && (!m.compartidos || verCompartidos) && (!m.funcion || puedeServidor?.(m.funcion)) && (!m.sinFuncion || !puedeServidor?.(m.sinFuncion)));
-  const principales = esRevisor ? PRINCIPALES_REVISOR : PRINCIPALES;
+  const principales = esRevisor ? PRINCIPALES_REVISOR.filter((m) => !m.funcion || puedeServidor?.(m.funcion)) : PRINCIPALES;
   const enMas = masVisibles.some((m) => m.id === activeTab);
 
   useEffect(() => {

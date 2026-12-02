@@ -145,7 +145,7 @@ function Aviso({ x, modo, theme, onAbrir, onLeer, onQuitar, onRestaurar, onBorra
 
 // Campana con el número de avisos sin leer; al abrirla se ve la lista (p. ej. «Ana te compartió 3 expedientes»)
 export default function CampanaNotificaciones({ className = '', tam = 18, estilo = {} }) {
-  const { theme, isDarkMode, notificaciones, marcarNotificaciones, archivarNotificaciones, restaurarNotificaciones, borrarNotificaciones, irACompartidos, irAComentarios } = useApp();
+  const { theme, isDarkMode, notificaciones, marcarNotificaciones, archivarNotificaciones, restaurarNotificaciones, borrarNotificaciones, irACompartidos, irAComentarios, irARevision } = useApp();
   const [vista, setVista] = useState('recibidas'); // recibidas / leidas / borradas
   const [abierta, setAbierta] = useState(false);
   const [pos, setPos] = useState(null);
@@ -189,6 +189,7 @@ export default function CampanaNotificaciones({ className = '', tam = 18, estilo
     if (esQuitar(x.tipo)) return; // solo es un aviso: ya no hay nada que abrir
     setAbierta(false);
     if (x.tipo === 'comentario') irAComentarios(x.datos);
+    else if (x.tipo === 'revision') irARevision(x.datos);
     else irACompartidos();
   };
 

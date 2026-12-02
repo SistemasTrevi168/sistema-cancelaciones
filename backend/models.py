@@ -219,3 +219,56 @@ class WordSubido(Base):
     subido_por = Column(String, nullable=True)
     subido_en = Column(DateTime(timezone=True), server_default=func.now())
     con_carta = Column(Boolean, nullable=False, default=False)
+
+
+class AsignacionRevisor(Base):
+    """Revisión: a qué operadores revisa cada revisor (ve todos sus expedientes, también los nuevos)."""
+    __tablename__ = "asignaciones_revisor"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    revisor = Column(String, index=True, nullable=False)
+    operador = Column(String, index=True, nullable=False)
+    creado_por = Column(String, nullable=True)
+    creado_en = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class RevisionExpediente(Base):
+    """Estado de la revisión de un expediente: pendiente / con_observaciones / corregido / aprobado."""
+    __tablename__ = "revisiones"
+
+    expediente_id = Column(String, primary_key=True)
+    estado = Column(String, nullable=False, default="pendiente")
+    revisor = Column(String, nullable=True)          # quién hizo la última decisión
+    actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    # Subrayados del revisor sobre el Word: [{id, texto, n, color, por, en}] (n = qué aparición de ese texto)
+    marcas_word = Column(JSON, nullable=False, default=list)
+
+
+class ObservacionRevision(Base):
+    """Una observación del revisor sobre un expediente (el operador la atiende; el revisor la cierra o la reabre)."""
+    __tablename__ = "observaciones_revision"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    expediente_id = Column(String, index=True, nullable=False)
+    revisor = Column(String, nullable=False)
+    campo = Column(String, nullable=True)
+    texto = Column(Text, nullable=False)
+    documento = Column(String, nullable=True)        # word / carta / carta2 / constancia
+    marca = Column(JSON, nullable=True)              # el subrayado al que se refiere: {texto, color, ...}
+    estado = Column(String, nullable=False, default="pendiente")  # pendiente / atendida / cerrada
+    enviada = Column(Boolean, nullable=False, default=False)      # ya se le avisó al dueño
+    respuesta = Column(Text, nullable=True)
+    atendida_por = Column(String, nullable=True)
+    atendida_en = Column(DateTime(timezone=True), nullable=True)
+    cerrada_en = Column(DateTime(timezone=True), nullable=True)
+    creada_en = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class AjusteSistema(Base):
+    """Ajustes generales guardados en la base (p. ej. qué alertas de revisión están prendidas)."""
+    __tablename__ = "ajustes_sistema"
+
+    clave = Column(String, primary_key=True)
+    valor = Column(JSON, nullable=True)
+    actualizado_por = Column(String, nullable=True)
+    actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

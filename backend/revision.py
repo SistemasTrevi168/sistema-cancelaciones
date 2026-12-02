@@ -1,0 +1,501 @@
+"""
+Revisión de expedientes.
+
+  · El administrador asigna a cada REVISOR uno o varios OPERADORES: el revisor ve todos sus expedientes (también los
+    nuevos) en su «Bandeja de revisión». El administrador ve los de todos.
+  · El revisor NO cambia datos ni el Word: los revisa junto a los PDF (y subraya en el Word y en los PDF), hace
+    observaciones y decide: «Aprobar» o «Enviar con observaciones».
+  · Al dueño del expediente (operador o administrador) le llega el aviso; corrige, marca cada observación como
+    atendida y lo regresa a revisión («Corregido»). El revisor cierra cada observación o la reabre.
+  · El sistema marca solo las posibles fallas (alertas), según las reglas que el administrador deja prendidas.
+"""
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
+
+import compartir
+import kpis
+import models
+import notificaciones
+from auth import require_admin, require_user
+from database import get_db
+
+router = APIRouter(prefix="/api/revision", tags=["revision"])
+
+ESTADOS = ("pendiente", "con_observaciones", "corregido", "aprobado")
+NOMBRE_ESTADO = {"pendiente": "Pendiente", "con_observaciones": "Con observaciones", "corregido": "Corregido", "aprobado": "Aprobado"}
+_SIN = {"", "NO_ENCONTRADO", "NONE", "NULL", "N/A"}
+
+# Lo que el sistema revisa solo: (id, título, detalle, prendida por omisión)
+REGLAS = [
+    ("escritura", "Falta notario, número o fecha de escritura", "Los mismos datos que hoy marcan «Incidencia».", True),
+    ("carta", "Faltan los datos de la carta de instrucción", "Número de carta, fecha de la carta o fecha de liquidación vacíos.", True),
+    ("conyuge", "Plantilla de casado(a) sin cónyuge", "La plantilla pide el nombre del cónyuge y viene vacío.", True),
+    ("soltero", "Plantilla de soltero(a) con cónyuge", "Trae cónyuge, pero la plantilla es de soltero(a).", True),
+    ("monto", "Falta el monto del crédito", "El monto viene vacío.", True),
+    ("folio", "Falta el folio real", "El folio real viene vacío.", True),
+    ("inmueble", "Faltan los datos del inmueble", "El inmueble viene vacío.", True),
+    ("coac", "Coacreditados: faltan datos del trabajador dos", "Plantilla de coacreditados sin nombre o crédito del trabajador dos.", True),
+    ("repetido", "Crédito repetido", "Ese número de crédito está en otro expediente.", True),
+    ("complementarios", "Faltan los datos complementarios", "Sin EXP., escritura, volumen o fecha (del Excel).", False),
+]
+
+
+def _vacio(v: Any) -> bool:
+    return str(v or "").strip().upper() in _SIN
+
+
+def _ahora():
+    return datetime.now(timezone.utc)
+
+
+def _nombres(db: Session) -> Dict[str, str]:
+    return {u.username: (u.nombre_mostrar or u.username) for u in db.query(models.Usuario).all()}
+
+
+def es_revisor_o_admin(usuario: dict) -> bool:
+    return compartir.es_admin(usuario) or (usuario or {}).get("role") == "revisor"
+
+
+def operadores_de(db: Session, revisor: str) -> List[str]:
+    A = models.AsignacionRevisor
+    return [a.operador for a in db.query(A).filter(A.revisor == revisor).all()]
+
+
+def puede_revisar(db: Session, exp, usuario: dict) -> bool:
+    if compartir.es_admin(usuario):
+        return True
+    return (usuario or {}).get("role") == "revisor" and compartir.revisa_a(db, usuario.get("username"), exp.usuario_propietario)
+
+
+def _expediente(db: Session, expediente_id: Any):
+    try:
+        uid = uuid.UUID(str(expediente_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="ID de expediente inválido")
+    exp = db.query(models.Expediente).filter(models.Expediente.id == uid).first()
+    if not exp:
+        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+    return exp
+
+
+def _para_revisar(db: Session, expediente_id: Any, usuario: dict):
+    exp = _expediente(db, expediente_id)
+    if not puede_revisar(db, exp, usuario):
+        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+    return exp
+
+
+def _para_ver(db: Session, expediente_id: Any, usuario: dict):
+    """El dueño (y quien tiene acceso) o quien lo revisa."""
+    exp = _expediente(db, expediente_id)
+    if not (compartir.tiene_acceso(db, exp, usuario) or puede_revisar(db, exp, usuario)):
+        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+    return exp
+
+
+def _revision(db: Session, expediente_id: Any, crear: bool = False) -> Optional[models.RevisionExpediente]:
+    R = models.RevisionExpediente
+    r = db.query(R).filter(R.expediente_id == str(expediente_id)).first()
+    if r is None and crear:
+        r = R(expediente_id=str(expediente_id), estado="pendiente", marcas_word=[])
+        db.add(r)
+        db.flush()
+    return r
+
+
+# ---------------------------------------------------------------------------------------------
+# Alertas automáticas
+# ---------------------------------------------------------------------------------------------
+def reglas_prendidas(db: Session) -> Dict[str, bool]:
+    ajuste = db.query(models.AjusteSistema).filter(models.AjusteSistema.clave == "reglas_revision").first()
+    guardado = (ajuste.valor if ajuste and isinstance(ajuste.valor, dict) else {}) or {}
+    return {rid: bool(guardado.get(rid, defecto)) for rid, _, _, defecto in REGLAS}
+
+
+def _digitos(v: Any) -> str:
+    return re.sub(r"\D", "", str(v or ""))
+
+
+def conteo_creditos(db: Session) -> Dict[str, int]:
+    conteo: Dict[str, int] = {}
+    for (c,) in db.query(models.Expediente.numero_credito).all():
+        d = _digitos(c)
+        if len(d) >= 6:
+            conteo[d] = conteo.get(d, 0) + 1
+    return conteo
+
+
+def alertas_de(exp, reglas: Dict[str, bool], creditos: Optional[Dict[str, int]] = None) -> List[Dict[str, str]]:
+    """Posibles fallas del expediente (con los datos guardados)."""
+    d = exp.datos_extraidos or {}
+    plantilla = str(d.get("plantilla_seleccionada") or d.get("plantilla") or "").upper()
+    salida = []
+
+    def agregar(rid, detalle=""):
+        if reglas.get(rid):
+            titulo = next(t for i, t, _, _ in REGLAS if i == rid)
+            salida.append({"id": rid, "titulo": titulo, "detalle": detalle})
+
+    faltan = [n for k, n in (("notario_origen_completo", "notario"), ("numero_escritura", "número de escritura"),
+                             ("fecha_escritura", "fecha de escritura")) if _vacio(d.get(k))]
+    if faltan:
+        agregar("escritura", "Falta: " + ", ".join(faltan) + ".")
+    if _vacio(d.get("numero_carta")) and _vacio(d.get("fecha_expedicion")) and _vacio(d.get("fecha_liquidacion")):
+        agregar("carta", "Todavía no tiene los datos de la carta.")
+    elif any(_vacio(d.get(k)) for k in ("numero_carta", "fecha_expedicion", "fecha_liquidacion")):
+        agregar("carta", "Falta parte de los datos de la carta.")
+    casado = bool(re.search(r"CASAD[OA]", plantilla))
+    if casado and _vacio(d.get("nombre_conyuge")):
+        agregar("conyuge")
+    if re.search(r"SOLTER[OA]", plantilla) and not _vacio(d.get("nombre_conyuge")):
+        agregar("soltero", f"Cónyuge: {d.get('nombre_conyuge')}")
+    if _vacio(d.get("monto_credito")):
+        agregar("monto")
+    if _vacio(d.get("folio_real")):
+        agregar("folio")
+    if _vacio(d.get("datos_inmueble")):
+        agregar("inmueble")
+    if "COAC" in plantilla and (_vacio(d.get("nombre_acreditado_2")) or _vacio(d.get("numero_credito_2"))):
+        agregar("coac")
+    if creditos is not None:
+        c = _digitos(exp.numero_credito)
+        if len(c) >= 6 and creditos.get(c, 0) > 1:
+            agregar("repetido", f"El crédito {c} está en {creditos[c]} expedientes.")
+    if any(_vacio(d.get(k)) for k in ("comp_expediente", "comp_escritura", "comp_volumen", "comp_fecha")):
+        agregar("complementarios")
+    return salida
+
+
+# ---------------------------------------------------------------------------------------------
+# Resúmenes (para la bandeja y para Mi Historial)
+# ---------------------------------------------------------------------------------------------
+def resumen_por_expediente(db: Session, ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """{expediente_id: {estado, pendientes, atendidas}} solo de los que ya tienen revisión u observaciones."""
+    if not ids:
+        return {}
+    ids = [str(i) for i in ids]
+    R, O = models.RevisionExpediente, models.ObservacionRevision
+    salida: Dict[str, Dict[str, Any]] = {}
+    for r in db.query(R.expediente_id, R.estado).filter(R.expediente_id.in_(ids)).all():
+        salida[r[0]] = {"estado": r[1], "pendientes": 0, "atendidas": 0}
+    for eid, estado, enviada in db.query(O.expediente_id, O.estado, O.enviada).filter(O.expediente_id.in_(ids)).all():
+        s = salida.setdefault(eid, {"estado": "pendiente", "pendientes": 0, "atendidas": 0})
+        if estado == "pendiente" and enviada:
+            s["pendientes"] += 1
+        elif estado == "atendida":
+            s["atendidas"] += 1
+    return salida
+
+
+def _obs_json(o: models.ObservacionRevision, nombres: Dict[str, str]) -> Dict[str, Any]:
+    return {"id": o.id, "campo": o.campo or "", "texto": o.texto, "documento": o.documento or "", "marca": o.marca or None,
+            "estado": o.estado, "enviada": bool(o.enviada), "revisor": o.revisor, "revisor_nombre": nombres.get(o.revisor, o.revisor),
+            "respuesta": o.respuesta or "", "atendida_por": nombres.get(o.atendida_por, o.atendida_por) if o.atendida_por else None,
+            "atendida_en": o.atendida_en.isoformat() if o.atendida_en else None,
+            "creada_en": o.creada_en.isoformat() if o.creada_en else None}
+
+
+def _observaciones(db: Session, expediente_id: Any) -> List[models.ObservacionRevision]:
+    O = models.ObservacionRevision
+    return db.query(O).filter(O.expediente_id == str(expediente_id)).order_by(O.creada_en.asc()).all()
+
+
+# ---------------------------------------------------------------------------------------------
+# Bandeja
+# ---------------------------------------------------------------------------------------------
+@router.get("/bandeja")
+def bandeja(operador: str = Query(""), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """Expedientes para revisar: los de los operadores asignados (el administrador, los de todos)."""
+    if not es_revisor_o_admin(usuario):
+        raise HTTPException(status_code=403, detail="Solo los revisores y los administradores revisan expedientes.")
+    E = models.Expediente
+    q = db.query(E)
+    if compartir.es_admin(usuario):
+        operadores = sorted({u for (u,) in db.query(E.usuario_propietario).distinct().all()})
+    else:
+        operadores = operadores_de(db, usuario["username"])
+        if not operadores:
+            return {"expedientes": [], "operadores": [], "sin_asignar": True}
+        q = q.filter(E.usuario_propietario.in_(operadores))
+    if operador:
+        q = q.filter(E.usuario_propietario == operador)
+    exps = q.order_by(E.fecha_creacion.desc()).limit(3000).all()
+    reglas = reglas_prendidas(db)
+    creditos = conteo_creditos(db) if reglas.get("repetido") else None
+    resumen = resumen_por_expediente(db, [str(e.id) for e in exps])
+    nombres = _nombres(db)
+    filas = []
+    for e in exps:
+        d = e.datos_extraidos or {}
+        r = resumen.get(str(e.id), {"estado": "pendiente", "pendientes": 0, "atendidas": 0})
+        filas.append({
+            "id": str(e.id), "nombre": d.get("nombre_acreditado") or "", "credito": e.numero_credito,
+            "plantilla": d.get("plantilla_seleccionada") or d.get("plantilla") or "",
+            "operador": e.usuario_propietario, "operador_nombre": nombres.get(e.usuario_propietario, e.usuario_propietario),
+            "fecha": e.fecha_creacion.isoformat() if e.fecha_creacion else None,
+            "estado_expediente": (e.estado or "GENERADO").upper(),
+            "revision": r["estado"], "pendientes": r["pendientes"], "atendidas": r["atendidas"],
+            "alertas": [a["titulo"] for a in alertas_de(e, reglas, creditos)],
+        })
+    return {"expedientes": filas, "operadores": [{"usuario": o, "nombre": nombres.get(o, o)} for o in operadores]}
+
+
+@router.get("/{expediente_id}")
+def detalle(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """Todo lo de la revisión de un expediente (para el revisor, y para el dueño sus observaciones)."""
+    exp = _para_ver(db, expediente_id, usuario)
+    from main import renglon_historial
+    reglas = reglas_prendidas(db)
+    r = _revision(db, exp.id)
+    nombres = _nombres(db)
+    obs = _observaciones(db, exp.id)
+    revisor = puede_revisar(db, exp, usuario)
+    # Al dueño solo le llegan las observaciones ya enviadas (las que el revisor aún escribe no las ve)
+    visibles = [o for o in obs if revisor or o.enviada]
+    return {
+        "expediente": renglon_historial(exp),
+        "operador_nombre": nombres.get(exp.usuario_propietario, exp.usuario_propietario),
+        "estado": r.estado if r else "pendiente",
+        "revisor": nombres.get(r.revisor, r.revisor) if r and r.revisor else None,
+        "marcas_word": (r.marcas_word if r else []) or [],
+        "alertas": alertas_de(exp, reglas, conteo_creditos(db) if reglas.get("repetido") else None),
+        "observaciones": [_obs_json(o, nombres) for o in visibles],
+        "puede_revisar": revisor,
+        "es_dueno": exp.usuario_propietario == usuario.get("username") or compartir.tiene_acceso(db, exp, usuario),
+    }
+
+
+@router.get("/{expediente_id}/word")
+def word(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """El Word oficial del expediente (para verlo y subrayarlo en la revisión). No cambia nada."""
+    exp = _para_ver(db, expediente_id, usuario)
+    from main import asegurar_word
+    ruta = asegurar_word(exp, db)
+    if not ruta:
+        raise HTTPException(status_code=404, detail="No se pudo obtener el Word de este expediente.")
+    with open(ruta, "rb") as f:
+        contenido = f.read()
+    return Response(contenido, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+
+@router.put("/{expediente_id}/marcas-word")
+def guardar_marcas_word(expediente_id: str, payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                        usuario: dict = Depends(require_user)):
+    """Subrayados del revisor sobre el Word: [{id, texto, n, color}]."""
+    exp = _para_revisar(db, expediente_id, usuario)
+    limpias = []
+    for m in (payload.get("marcas") or [])[:300]:
+        texto = str((m or {}).get("texto") or "").strip()[:500]
+        if not texto:
+            continue
+        color = str(m.get("color") or "amarillo")
+        if not re.fullmatch(r"[a-z]{3,10}|#[0-9a-fA-F]{6}", color):
+            color = "amarillo"
+        limpias.append({"id": str(m.get("id") or uuid.uuid4().hex)[:40], "texto": texto, "n": max(0, int(m.get("n") or 0)),
+                        "color": color.lower(), "por": m.get("por") or usuario["username"]})
+    r = _revision(db, exp.id, crear=True)
+    r.marcas_word = limpias
+    flag_modified(r, "marcas_word")
+    db.commit()
+    return {"marcas_word": limpias}
+
+
+@router.post("/{expediente_id}/observaciones")
+def agregar_observacion(expediente_id: str, payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                        usuario: dict = Depends(require_user)):
+    exp = _para_revisar(db, expediente_id, usuario)
+    texto = str(payload.get("texto") or "").strip()
+    if not texto:
+        raise HTTPException(status_code=400, detail="Escribe la observación.")
+    marca = payload.get("marca") if isinstance(payload.get("marca"), dict) else None
+    if marca:
+        marca = {"texto": str(marca.get("texto") or "")[:500], "color": str(marca.get("color") or "")[:10], "id": str(marca.get("id") or "")[:40]}
+    o = models.ObservacionRevision(expediente_id=str(exp.id), revisor=usuario["username"], campo=str(payload.get("campo") or "")[:80],
+                                   texto=texto[:2000], documento=str(payload.get("documento") or "")[:20], marca=marca)
+    db.add(o)
+    _revision(db, exp.id, crear=True)
+    db.commit()
+    return {"observacion": _obs_json(o, _nombres(db))}
+
+
+@router.delete("/observaciones/{observacion_id}")
+def borrar_observacion(observacion_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """El revisor quita una observación que todavía no envía."""
+    o = db.query(models.ObservacionRevision).filter(models.ObservacionRevision.id == observacion_id).first()
+    if not o:
+        raise HTTPException(status_code=404, detail="Observación no encontrada")
+    _para_revisar(db, o.expediente_id, usuario)
+    if o.enviada:
+        raise HTTPException(status_code=400, detail="Esa observación ya se envió: ciérrala en lugar de borrarla.")
+    db.delete(o)
+    db.commit()
+    return {"status": "exito"}
+
+
+def _notificar(db: Session, para: str, de: str, titulo: str, mensaje: str, exp, accion: str):
+    if para and para != de:
+        notificaciones.notificar(db, para, "revision", titulo, mensaje, {"expediente_id": str(exp.id), "accion": accion})
+
+
+@router.post("/{expediente_id}/decision")
+def decidir(expediente_id: str, payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """«aprobar» o «observaciones» (envía al dueño las observaciones nuevas)."""
+    exp = _para_revisar(db, expediente_id, usuario)
+    decision = str(payload.get("decision") or "")
+    nombres = _nombres(db)
+    yo = nombres.get(usuario["username"], usuario["username"])
+    acreditado = (exp.datos_extraidos or {}).get("nombre_acreditado") or "el expediente"
+    r = _revision(db, exp.id, crear=True)
+    obs = _observaciones(db, exp.id)
+    if decision == "aprobar":
+        for o in obs:
+            if o.estado != "cerrada":
+                o.estado, o.cerrada_en = "cerrada", _ahora()
+        r.estado, r.revisor = "aprobado", usuario["username"]
+        _notificar(db, exp.usuario_propietario, usuario["username"], f"{yo} aprobó un expediente", acreditado, exp, "aprobado")
+    elif decision == "observaciones":
+        nuevas = [o for o in obs if o.estado == "pendiente" and not o.enviada]
+        abiertas = [o for o in obs if o.estado == "pendiente"]
+        if not abiertas:
+            raise HTTPException(status_code=400, detail="Agrega al menos una observación antes de enviarla.")
+        for o in nuevas:
+            o.enviada = True
+        r.estado, r.revisor = "con_observaciones", usuario["username"]
+        n = len(nuevas) or len(abiertas)
+        _notificar(db, exp.usuario_propietario, usuario["username"], f"{yo} te envió {n} observación(es)",
+                   f"{acreditado}: corrige y marca cada observación como atendida.", exp, "observaciones")
+    else:
+        raise HTTPException(status_code=400, detail="Decisión no válida.")
+    db.commit()
+    kpis.registrar(usuario["username"], "revision", exp.id, exp.numero_credito, decision=decision)
+    return {"estado": r.estado, "observaciones": [_obs_json(o, nombres) for o in obs]}
+
+
+@router.post("/observaciones/{observacion_id}/atender")
+def atender(observacion_id: str, payload: Dict[str, Any] = Body(default={}), db: Session = Depends(get_db),
+            usuario: dict = Depends(require_user)):
+    """El dueño del expediente marca la observación como atendida (con una respuesta opcional)."""
+    o = db.query(models.ObservacionRevision).filter(models.ObservacionRevision.id == observacion_id).first()
+    if not o or not o.enviada:
+        raise HTTPException(status_code=404, detail="Observación no encontrada")
+    exp = _expediente(db, o.expediente_id)
+    if not compartir.tiene_acceso(db, exp, usuario):
+        raise HTTPException(status_code=404, detail="Observación no encontrada")
+    o.estado, o.respuesta = "atendida", str(payload.get("respuesta") or "").strip()[:1000]
+    o.atendida_por, o.atendida_en = usuario["username"], _ahora()
+    db.commit()
+    return {"observacion": _obs_json(o, _nombres(db))}
+
+
+@router.post("/{expediente_id}/regresar")
+def regresar(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """El dueño ya atendió todo: el expediente regresa al revisor como «Corregido»."""
+    exp = _expediente(db, expediente_id)
+    if not compartir.tiene_acceso(db, exp, usuario):
+        raise HTTPException(status_code=404, detail="Expediente no encontrado")
+    obs = _observaciones(db, exp.id)
+    if any(o.estado == "pendiente" and o.enviada for o in obs):
+        raise HTTPException(status_code=400, detail="Todavía hay observaciones sin atender.")
+    r = _revision(db, exp.id, crear=True)
+    r.estado = "corregido"
+    nombres = _nombres(db)
+    yo = nombres.get(usuario["username"], usuario["username"])
+    acreditado = (exp.datos_extraidos or {}).get("nombre_acreditado") or "el expediente"
+    for rev in {o.revisor for o in obs if o.estado == "atendida"} or ({r.revisor} if r.revisor else set()):
+        _notificar(db, rev, usuario["username"], f"{yo} corrigió un expediente", f"{acreditado}: listo para revisarlo de nuevo.", exp, "corregido")
+    db.commit()
+    return {"estado": r.estado}
+
+
+@router.post("/observaciones/{observacion_id}/{accion}")
+def cerrar_o_reabrir(observacion_id: str, accion: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """El revisor confirma una observación atendida (cerrar) o la vuelve a abrir (reabrir)."""
+    if accion not in ("cerrar", "reabrir"):
+        raise HTTPException(status_code=404, detail="Acción no válida")
+    o = db.query(models.ObservacionRevision).filter(models.ObservacionRevision.id == observacion_id).first()
+    if not o:
+        raise HTTPException(status_code=404, detail="Observación no encontrada")
+    exp = _para_revisar(db, o.expediente_id, usuario)
+    r = _revision(db, exp.id, crear=True)
+    if accion == "cerrar":
+        o.estado, o.cerrada_en = "cerrada", _ahora()
+    else:
+        o.estado, o.cerrada_en = "pendiente", None
+        o.enviada = True
+        r.estado, r.revisor = "con_observaciones", usuario["username"]
+        nombres = _nombres(db)
+        _notificar(db, exp.usuario_propietario, usuario["username"], f"{nombres.get(usuario['username'], usuario['username'])} reabrió una observación",
+                   f"{(exp.datos_extraidos or {}).get('nombre_acreditado') or 'Expediente'}: {o.texto[:120]}", exp, "observaciones")
+    db.commit()
+    return {"observacion": _obs_json(o, _nombres(db)), "estado": r.estado}
+
+
+def al_editar(db: Session, exp, cambios: Dict[str, Any]):
+    """Si se cambian los datos de un expediente ya aprobado, vuelve a quedar pendiente de revisión."""
+    if not cambios:
+        return
+    r = _revision(db, exp.id)
+    if r is not None and r.estado == "aprobado":
+        r.estado = "pendiente"
+
+
+# ---------------------------------------------------------------------------------------------
+# Administración: asignaciones y reglas
+# ---------------------------------------------------------------------------------------------
+@router.get("/admin/config")
+def config(db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    usuarios = db.query(models.Usuario).filter(models.Usuario.activo.is_(True)).all()
+    A = models.AsignacionRevisor
+    asign: Dict[str, List[str]] = {}
+    for a in db.query(A).all():
+        asign.setdefault(a.revisor, []).append(a.operador)
+    revisores = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username, "operadores": sorted(asign.get(u.username, []))}
+                 for u in usuarios if compartir.rol_de(u) == "revisor"]
+    operadores = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username, "admin": bool(u.es_admin)}
+                  for u in usuarios if compartir.rol_de(u) != "revisor"]
+    prendidas = reglas_prendidas(db)
+    return {"revisores": revisores, "operadores": operadores,
+            "reglas": [{"id": i, "titulo": t, "detalle": d, "on": prendidas[i]} for i, t, d, _ in REGLAS]}
+
+
+@router.put("/admin/asignaciones")
+def asignar(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    """payload: {"revisor": "laura", "operadores": ["anthony", "jorge"]} (la lista completa de ese revisor)."""
+    revisor = str(payload.get("revisor") or "")
+    u = db.query(models.Usuario).filter(models.Usuario.username == revisor).first()
+    if not u or compartir.rol_de(u) != "revisor":
+        raise HTTPException(status_code=400, detail="Ese usuario no es revisor.")
+    validos = {x.username for x in db.query(models.Usuario).all()}
+    nuevos = sorted({str(o) for o in (payload.get("operadores") or []) if str(o) in validos and str(o) != revisor})
+    A = models.AsignacionRevisor
+    db.query(A).filter(A.revisor == revisor).delete(synchronize_session=False)
+    for o in nuevos:
+        db.add(A(revisor=revisor, operador=o, creado_por=admin["username"]))
+    db.commit()
+    kpis.registrar(admin["username"], "asignar_revisor", None, None, revisor=revisor, operadores=nuevos)
+    return {"revisor": revisor, "operadores": nuevos}
+
+
+@router.put("/admin/reglas")
+def guardar_reglas(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    """payload: {"escritura": true, "repetido": false, ...}"""
+    actuales = reglas_prendidas(db)
+    for rid in actuales:
+        if rid in payload:
+            actuales[rid] = bool(payload[rid])
+    S = models.AjusteSistema
+    a = db.query(S).filter(S.clave == "reglas_revision").first()
+    if a is None:
+        a = S(clave="reglas_revision")
+        db.add(a)
+    a.valor, a.actualizado_por = actuales, admin["username"]
+    flag_modified(a, "valor")
+    db.commit()
+    return {"reglas": actuales}

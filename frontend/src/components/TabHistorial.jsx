@@ -7,6 +7,7 @@ import { useApp } from '../AppContext';
 import { api } from '../api';
 import { avisar, confirmar } from '../ui/notificaciones';
 import IconoArchivo from './IconoArchivo';
+import ChipRevision from './ChipRevision';
 import EstadoExpediente from './EstadoExpediente';
 import BitacoraExpediente from './BitacoraExpediente';
 import { BotonObservaciones, ModalObservaciones } from './Observaciones';
@@ -35,6 +36,7 @@ export default function TabHistorial() {
     iniciarEdicionSingle,
     activeTab,
     abrirCompartir,
+    abrirRevision,
     puedeCompartir,
     handleExport,
     mesesNombres,
@@ -486,6 +488,13 @@ export default function TabHistorial() {
                                   title={item.word_subido ? 'Usa el Word que subió el personal: no se cambia a la plantilla nueva.' : 'La plantilla cambió después de generar este Word. Se sigue descargando con la versión original. Clic para pasarlo a la plantilla actual.'}>
                                   <RefreshCw size={11} /> Plantilla actualizada
                                 </button>
+                              )}
+                              {item.revision && item.revision.estado !== 'pendiente' && (
+                                <span style={{ marginLeft: 8, verticalAlign: 'middle' }}>
+                                  <ChipRevision estado={item.revision.estado} onClick={() => abrirRevision(idDe(item))}
+                                    extra={item.revision.pendientes ? `${item.revision.pendientes} pendiente(s)` : ''}
+                                    title="Ver las observaciones de la revisión" />
+                                </span>
                               )}
                               {item.word_subido && (
                                 <button type="button" className="chip-plantilla-cambio chip-word-subido" disabled={!!actualizando} onClick={() => volverAPlantilla(item)}

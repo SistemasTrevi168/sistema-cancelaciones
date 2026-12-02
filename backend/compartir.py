@@ -69,11 +69,22 @@ def filtro_compartidos_con(db: Session, username: str):
     return or_(*condiciones) if condiciones else None
 
 
-def tiene_acceso(db: Session, expediente, usuario: dict) -> bool:
-    """Dueño, administrador o alguien a quien se le compartió."""
+def revisa_a(db: Session, revisor: str, operador: str) -> bool:
+    """¿Ese revisor tiene asignado a ese operador? (Revisión)"""
+    A = models.AsignacionRevisor
+    return db.query(A.id).filter(A.revisor == revisor, A.operador == operador).first() is not None
+
+
+def tiene_acceso(db: Session, expediente, usuario: dict, solo_lectura: bool = False) -> bool:
+    """
+    Dueño, administrador o alguien a quien se le compartió.
+    solo_lectura=True: también el revisor que tiene asignado al dueño (solo ve: no edita).
+    """
     if not usuario or not expediente:
         return False
     if es_admin(usuario) or expediente.usuario_propietario == usuario.get("username"):
+        return True
+    if solo_lectura and usuario.get("role") == "revisor" and revisa_a(db, usuario.get("username"), expediente.usuario_propietario):
         return True
     C = models.Compartido
     return db.query(C.id).filter(

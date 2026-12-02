@@ -39,6 +39,7 @@ import subrayados
 import completar
 import folios
 import testimonios
+import revision
 from auth import require_user, require_admin
 
 # URL directa a PostgreSQL en Railway
@@ -581,7 +582,8 @@ _SIN_DATO = {"", "NO CONSTA", "NO_ENCONTRADO", "N/A", "NA", "-", "--", "---", "N
 def _valor_inmueble(valor: str) -> str:
     """Limpia un dato del inmueble: vacío si no viene, abreviaturas a texto completo, romanos a texto."""
     v = " ".join(str(valor or "").split()).strip(" :,.;-")
-    if v.upper() in _SIN_DATO or re.fullmatch(r"(?:TR[AÁ]MITE|VOLANTE|FECHA|CLAVE).*", v, re.I):
+    # Vacío, o lo que dice que no existe («SIN DENOMINACIÓN», «SIN MUNICIPIO», «S/N», «NO APLICA»…)
+    if v.upper() in _SIN_DATO or redaccion_inmueble.sin_dato(v) or re.fullmatch(r"(?:TR[AÁ]MITE|VOLANTE|FECHA|CLAVE).*", v, re.I):
         return ""
     v = services.expandir_abreviaturas(v)
     # Los romanos se dejan como vienen ("X", "HACIENDA REAL II"): al redactar el inmueble se escriben con letra donde toca
@@ -643,7 +645,7 @@ def _etiqueta_punto(clave: str) -> str:
 
 def _texto_inmueble(puntos: Dict[str, str]) -> str:
     """'Vivienda DEPARTAMENTO 2, Uso De Suelo HABITACIONAL, ...' solo con los datos que sí vienen (sin «:»)."""
-    return ", ".join(f"{_etiqueta_punto(k)} {v}" for k, v in puntos.items() if v)
+    return ", ".join(f"{_etiqueta_punto(k)} {v}" for k, v in redaccion_inmueble.quitar_repetidos(puntos).items() if v)
 
 
 def _inmueble_sin_dos_puntos(texto: str) -> str:
@@ -1005,6 +1007,7 @@ app.include_router(complementarios.router)
 app.include_router(subrayados.router)
 app.include_router(completar.router)
 app.include_router(testimonios.router)
+app.include_router(revision.router)
 # Guardar los PDF de los expedientes: solo si están las variables del almacenamiento (Backblaze B2 / S3)
 if documentos.configurado() and "documentos" not in auth.FUNCIONES:
     auth.FUNCIONES.append("documentos")
@@ -1163,9 +1166,11 @@ def obtener_historial(
     resultado = []
     comentarios = extras.conteo_comentarios(db, [str(e.id) for e in expedientes])
     subidos = completar.con_word_subido(db, [str(e.id) for e in expedientes])
+    revisiones = revision.resumen_por_expediente(db, [str(e.id) for e in expedientes])
     for exp in expedientes:
         fila = renglon_historial(exp)
         fila["word_subido"] = str(exp.id) in subidos
+        fila["revision"] = revisiones.get(str(exp.id))
         gente = accesos.get(str(exp.id)) or []
         fila["compartido_con"] = [{"usuario": u, "nombre": nombres.get(u, u)} for u in gente]
         fila["comentarios"] = comentarios.get(str(exp.id), 0)
@@ -1185,9 +1190,11 @@ def expedientes_compartidos_conmigo(db: Session = Depends(get_db), sesion: dict 
     resultado = []
     comentarios = extras.conteo_comentarios(db, [str(e.id) for e in expedientes])
     subidos = completar.con_word_subido(db, [str(e.id) for e in expedientes])
+    revisiones = revision.resumen_por_expediente(db, [str(e.id) for e in expedientes])
     for exp in expedientes:
         fila = renglon_historial(exp)
         fila["word_subido"] = str(exp.id) in subidos
+        fila["revision"] = revisiones.get(str(exp.id))
         fila["compartido_por"] = nombres.get(exp.usuario_propietario, exp.usuario_propietario)
         fila["comentarios"] = comentarios.get(str(exp.id), 0)
         resultado.append(fila)
@@ -1906,6 +1913,12 @@ def aplicar_edicion(expediente, datos: Dict[str, Any], plantilla: Optional[str],
     plantilla = plantilla or anteriores.get("plantilla_seleccionada") or anteriores.get("plantilla") or "plantilla_manera2.docx"
     regenerar_word_expediente(expediente, {"datos": dict(datos or {}), "plantilla": plantilla, "plantilla_actual": True}, db)
     cambios = diferencias(anteriores, expediente.datos_extraidos or {})
+    try:
+        revision.al_editar(db, expediente, cambios)  # si ya estaba aprobado, vuelve a quedar pendiente de revisión
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"Aviso: no se actualizó la revisión de {expediente.id}: {e}")
     detalle = {"plantilla": plantilla, "version": (expediente.datos_extraidos or {}).get("_plantilla_version"), "cambios": cambios}
     detalle.update(detalle_extra or {})
     kpis.registrar(usuario, tipo, expediente.id, expediente.numero_credito, **detalle)
@@ -2562,6 +2575,8 @@ def eliminar_usuario(
             db.query(models.Actividad).filter(models.Actividad.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.Comentario).filter(models.Comentario.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.WordSubido).filter(models.WordSubido.expediente_id.in_(ids)).delete(synchronize_session=False)
+            db.query(models.ObservacionRevision).filter(models.ObservacionRevision.expediente_id.in_(ids)).delete(synchronize_session=False)
+            db.query(models.RevisionExpediente).filter(models.RevisionExpediente.expediente_id.in_(ids)).delete(synchronize_session=False)
             for e in expedientes:
                 for ruta in (e.ruta_word_generado,):
                     try:
@@ -2577,6 +2592,7 @@ def eliminar_usuario(
         db.query(models.Sesion).filter(models.Sesion.username == nombre_usuario).delete(synchronize_session=False)
         db.query(models.Notificacion).filter(models.Notificacion.username == nombre_usuario).delete(synchronize_session=False)
         db.query(models.Compartido).filter((models.Compartido.propietario == nombre_usuario) | (models.Compartido.con_usuario == nombre_usuario)).delete(synchronize_session=False)
+        db.query(models.AsignacionRevisor).filter((models.AsignacionRevisor.revisor == nombre_usuario) | (models.AsignacionRevisor.operador == nombre_usuario)).delete(synchronize_session=False)
         db.delete(usuario)
         db.commit()
         print(f"--> {admin.get('username')} eliminó al usuario {nombre_usuario} con {len(ids)} expediente(s); respaldo previo #{respaldo_id}")

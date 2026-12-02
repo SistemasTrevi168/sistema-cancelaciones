@@ -4098,3 +4098,13 @@ button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
 .login-portal { display: flex; gap: 4px; border: 1px solid; border-radius: 12px; padding: 4px; margin-bottom: 22px; }
 .login-portal button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; border-radius: 9px; padding: 9px 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .15s ease; }
 .login-portal button:disabled { cursor: default; opacity: .7; }
+
+/* Visor del Word en la revisión: hojas centradas sobre fondo gris, como el visor de los PDF */
+.word-visor-paginas { overflow: auto; padding: 16px; box-sizing: border-box; }
+.word-visor-paginas .docx-wrapper { background: transparent !important; padding: 0 !important; display: flex; flex-direction: column; align-items: center; counter-reset: hoja; }
+.word-visor-paginas .docx-wrapper > section.docx { margin: 0 auto 16px !important; box-shadow: 0 1px 3px rgba(15, 23, 42, .18), 0 6px 18px rgba(15, 23, 42, .08) !important; position: relative; counter-increment: hoja; }
+.word-visor-paginas .docx-wrapper > section.docx::after {
+  content: counter(hoja); position: absolute; top: 10px; right: 10px; min-width: 26px; height: 26px; padding: 0 6px; box-sizing: border-box;
+  border-radius: 99px; background: #475569; color: #fff; font: 600 12px/26px system-ui, sans-serif; text-align: center;
+}
+.word-visor-paginas .docx-wrapper > section.docx:last-child { margin-bottom: 0 !important; }

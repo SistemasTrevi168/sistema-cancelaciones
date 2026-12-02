@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 import compartir
+import cotejo
 import kpis
 import models
 import notificaciones
@@ -45,6 +46,7 @@ REGLAS = [
     ("inmueble", "Faltan los datos del inmueble", "El inmueble viene vacío.", True),
     ("coac", "Coacreditados: faltan datos del trabajador dos", "Plantilla de coacreditados sin nombre o crédito del trabajador dos.", True),
     ("repetido", "Crédito repetido", "Ese número de crédito está en otro expediente.", True),
+    ("pdf", "No coincide con los PDF", "Compara el Word con la carta y la constancia guardadas (al abrir el expediente).", True),
     ("complementarios", "Faltan los datos complementarios", "Sin EXP., escritura, volumen o fecha (del Excel).", False),
 ]
 
@@ -266,8 +268,9 @@ def bandeja(operador: str = Query(""), db: Session = Depends(get_db), usuario: d
     creditos = conteo_creditos(db) if reglas.get("repetido") else None
     resumen = resumen_por_expediente(db, [str(e.id) for e in exps])
     nombres = _nombres(db)
+    del_pdf = cotejo.alertas_guardadas(db, exps) if reglas.get("pdf") else {}
     filas = [_fila(e, resumen.get(str(e.id), {"estado": "pendiente", "pendientes": 0, "atendidas": 0}), nombres,
-                   [a["titulo"] for a in alertas_de(e, reglas, creditos)]) for e in exps]
+                   [a["titulo"] for a in alertas_de(e, reglas, creditos) + del_pdf.get(str(e.id), [])]) for e in exps]
     # Operadores: los asignados y los dueños de lo que le compartieron
     todos = list(dict.fromkeys(list(operadores) + sorted(duenos_todos) + sorted({e.usuario_propietario for e in exps})))
     return {"expedientes": filas, "operadores": [{"usuario": o, "nombre": nombres.get(o, o)} for o in todos]}
@@ -332,10 +335,21 @@ def detalle(expediente_id: str, db: Session = Depends(get_db), usuario: dict = D
         "revisor": nombres.get(r.revisor, r.revisor) if r and r.revisor else None,
         "marcas_word": (r.marcas_word if r else []) or [],
         "alertas": alertas_de(exp, reglas, conteo_creditos(db) if reglas.get("repetido") else None),
+        # Cotejo con los PDF: el último si sigue vigente (si no, la pantalla lo pide a /cotejo)
+        "alertas_pdf": cotejo.alertas_guardadas(db, [exp]).get(str(exp.id)) if reglas.get("pdf") else [],
+        "cotejo_activo": bool(reglas.get("pdf")),
         "observaciones": [_obs_json(o, nombres) for o in visibles],
         "puede_revisar": revisor,
         "es_dueno": exp.usuario_propietario == usuario.get("username") or compartir.tiene_acceso(db, exp, usuario),
     }
+
+
+@router.get("/{expediente_id}/cotejo")
+def cotejo_con_pdf(expediente_id: str, forzar: int = 0, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """Compara el Word con la carta y la constancia guardadas (lee los PDF; con OCR si hace falta)."""
+    exp = _para_ver(db, expediente_id, usuario)
+    resultado = cotejo.cotejar(db, exp, forzar=bool(forzar))
+    return {**resultado, "alertas": cotejo.alertas_de_resultado(resultado) if resultado.get("estado") == "listo" else []}
 
 
 @router.get("/{expediente_id}/word")

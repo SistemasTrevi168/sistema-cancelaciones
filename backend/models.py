@@ -272,3 +272,22 @@ class AjusteSistema(Base):
     valor = Column(JSON, nullable=True)
     actualizado_por = Column(String, nullable=True)
     actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LecturaPdf(Base):
+    """Lo que el sistema leyó de un PDF (por su huella): así no se vuelve a leer (ni a pasar por OCR) cada vez."""
+    __tablename__ = "lecturas_pdf"
+
+    huella = Column(String, primary_key=True)
+    datos = Column(JSON, nullable=False, default=dict)
+    creado_en = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class CotejoPdf(Base):
+    """Último cotejo del Word (datos del expediente) contra sus PDF. firma = PDF + datos con que se hizo."""
+    __tablename__ = "cotejos_pdf"
+
+    expediente_id = Column(String, primary_key=True)
+    firma = Column(String, nullable=False)
+    resultado = Column(JSON, nullable=False, default=dict)
+    actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

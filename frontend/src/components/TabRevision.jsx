@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, CheckCircle2, ClipboardCheck, FileText, Loader2, MessageSquarePlus, RotateCcw, Search, Send, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileSearch, PencilLine, RefreshCw, ClipboardCheck, FileText, Loader2, MessageSquarePlus, RotateCcw, Search, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
@@ -136,8 +136,20 @@ function RevisionExpediente({ id, onVolver }) {
   const [pdfs, setPdfs] = useState(null); // File[] | 'sin' | null
   const [ocupado, setOcupado] = useState(false);
 
-  const cargar = () => api.get(`/revision/${id}`).then((r) => { setD(r.data); setMarcas(r.data.marcas_word || []); })
-    .catch((e) => avisar.error(e.response?.data?.detail || 'No se pudo abrir el expediente.'));
+  // Cotejo del Word contra la carta y la constancia guardadas
+  const [cotejo, setCotejo] = useState(null); // null | { estado: 'cargando' | 'listo' | 'sin_pdf' | 'sin_almacen' | 'error', ... }
+  const cotejar = (forzar = false) => {
+    setCotejo({ estado: 'cargando' });
+    api.get(`/revision/${id}/cotejo`, { params: forzar ? { forzar: 1 } : {}, timeout: 0 })
+      .then((r) => setCotejo(r.data))
+      .catch(() => setCotejo({ estado: 'error', mensaje: 'No se pudo comparar con los PDF.' }));
+  };
+  const cargar = () => api.get(`/revision/${id}`).then((r) => {
+    setD(r.data); setMarcas(r.data.marcas_word || []);
+    if (!r.data.cotejo_activo) setCotejo(null);
+    else if (Array.isArray(r.data.alertas_pdf)) setCotejo({ estado: 'listo', alertas: r.data.alertas_pdf });
+    else cotejar();
+  }).catch((e) => avisar.error(e.response?.data?.detail || 'No se pudo abrir el expediente.'));
   useEffect(() => { cargar(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Los PDF guardados (carta y constancia), si el almacenamiento está configurado
@@ -163,6 +175,7 @@ function RevisionExpediente({ id, onVolver }) {
     try { await api.put(`/revision/${id}/marcas-word`, { marcas: nuevas }); } catch { avisar.error('No se pudo guardar el subrayado.'); }
   };
   const obs = d?.observaciones || [];
+  const todasAlertas = [...(d?.alertas || []), ...(cotejo?.estado === 'listo' ? (cotejo.alertas || []) : [])];
   const numeroDe = Object.fromEntries(obs.map((o, i) => [o.id, i + 1]));
   const titulos = Object.fromEntries(obs.filter((o) => o.marca?.id).map((o) => [o.marca.id, `Observación ${numeroDe[o.id]}: ${o.texto}`]));
   const marcaSel = marcas.find((m) => m.id === seleccion);
@@ -240,14 +253,47 @@ function RevisionExpediente({ id, onVolver }) {
         </section>
 
         <aside style={{ flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ ...tarjeta, padding: 14, borderColor: d.alertas.length ? '#fecaca' : theme.border }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 700, fontSize: 14, color: d.alertas.length ? '#b91c1c' : '#15803d' }}>
-              {d.alertas.length ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />} Alertas del sistema ({d.alertas.length})
+          <div style={{ ...tarjeta, padding: 14, borderColor: todasAlertas.length ? '#fecaca' : theme.border }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontWeight: 700, fontSize: 14, color: todasAlertas.length ? '#b91c1c' : '#15803d' }}>
+              {todasAlertas.length ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />} Alertas del sistema ({todasAlertas.length})
             </div>
-            {d.alertas.length === 0 && <div style={{ fontSize: 13, color: theme.textSecondary, marginTop: 6 }}>El sistema no encontró posibles fallas.</div>}
+            {todasAlertas.length === 0 && cotejo?.estado !== 'cargando' && <div style={{ fontSize: 13, color: theme.textSecondary, marginTop: 6 }}>El sistema no encontró posibles fallas.</div>}
             <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {d.alertas.map((a) => <li key={a.id} style={{ fontSize: 13, background: '#fef2f2', color: '#7f1d1d', borderRadius: 9, padding: '8px 10px' }}><b>{a.titulo}.</b> {a.detalle}</li>)}
+              {todasAlertas.map((a) => (
+                <li key={`${a.id}-${a.campo || ''}`} style={{ fontSize: 13, background: '#fef2f2', color: '#7f1d1d', borderRadius: 9, padding: '8px 10px' }}>
+                  <b>{a.titulo}.</b> {a.detalle}
+                  {a.id === 'pdf' && d.puede_revisar && (
+                    <button type="button" onClick={() => { setCampo(CAMPOS.includes(a.campo) ? a.campo : ''); setTexto(`${a.titulo}. ${a.detalle}`); }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 6, border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', borderRadius: 7, padding: '2px 7px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                      title="Pasar esta diferencia a una observación">
+                      <PencilLine size={12} /> Anotar
+                    </button>
+                  )}
+                </li>
+              ))}
             </ul>
+            {cotejo && (
+              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${theme.border}`, fontSize: 12, color: theme.textSecondary, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {cotejo.estado === 'cargando' && <><Loader2 size={14} className="girando" /> Comparando el Word con la carta y la constancia… (si están escaneadas puede tardar)</>}
+                {cotejo.estado === 'listo' && (
+                  <>
+                    <FileSearch size={14} />
+                    <span style={{ flex: '1 1 200px', minWidth: 0 }}>
+                      Comparado con los PDF{cotejo.revisados ? `: ${cotejo.revisados.length} datos revisados` : ''}{cotejo.word_subido ? ' (Word subido por el personal)' : ''}.
+                      {cotejo.sin_leer?.length ? ` No se pudo leer del PDF: ${cotejo.sin_leer.join(', ')}.` : ''}
+                    </span>
+                  </>
+                )}
+                {cotejo.estado === 'sin_pdf' && <><FileSearch size={14} /> <span style={{ flex: 1 }}>No tiene PDF guardados: no se puede comparar con la carta ni la constancia.</span></>}
+                {cotejo.estado === 'sin_almacen' && <><FileSearch size={14} /> <span style={{ flex: 1 }}>El almacenamiento de PDF no está configurado: no se compara con los PDF.</span></>}
+                {cotejo.estado === 'error' && <><AlertTriangle size={14} color="#b45309" /> <span style={{ flex: 1, color: '#b45309' }}>{cotejo.mensaje || 'No se pudo comparar con los PDF.'}</span></>}
+                {cotejo.estado !== 'cargando' && cotejo.estado !== 'sin_almacen' && (
+                  <button type="button" onClick={() => cotejar(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${theme.border}`, background: theme.cardBg, color: theme.textPrimary, borderRadius: 7, padding: '3px 8px', fontSize: 11.5, cursor: 'pointer' }}>
+                    <RefreshCw size={12} /> Volver a comparar
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div style={{ ...tarjeta, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>

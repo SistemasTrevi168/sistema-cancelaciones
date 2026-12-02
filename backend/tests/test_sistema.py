@@ -1211,6 +1211,66 @@ _hv = c_rv.get("/api/revision/historial", headers=_hr).json()["expedientes"]
 _fv = next((x for x in _hv if x["id"] == _idr), None)
 chk("revisión: el historial del revisor tiene lo que ya revisó", _fv is not None and _fv["observaciones_enviadas"] == 1 and _fv["revisado_en"], str(_hv)[:300])
 chk("revisión: un operador no tiene historial de revisor", c_op.get("/api/revision/historial", headers=_ho).status_code == 403)
+
+# --- Cotejo del Word contra los PDF guardados (carta y constancia) ---
+import documentos as _docs  # noqa: E402
+import services as _srv  # noqa: E402
+import cotejo as _cot  # noqa: E402
+_alm = {}
+_orig = (_docs.configurado, _docs._subir, _docs._bajar, _docs._borrar, _srv.extraer_datos_pdf)
+_LECT = {
+    b"%PDF-1.4 carta": {"_tipo_documento": "carta", "numero_carta": "0587654321", "fecha_expedicion": "once de agosto de dos mil veintiséis",
+        "numero_credito": "1588776655", "nombre_acreditado": "CARLOS ALBERTO SOTO VEGA", "monto_credito": "NO_ENCONTRADO",
+        "fecha_liquidacion": "quince de marzo de dos mil veinticinco", "folio_real": "NO_ENCONTRADO", "numero_escritura": "NO_ENCONTRADO",
+        "fecha_escritura": "NO_ENCONTRADO", "notario_origen_completo": "NO_ENCONTRADO", "datos_inmueble": "NO_ENCONTRADO", "tiene_conyuge": "No",
+        "entidad_financiera": "INFONAVIT", "estado_civil": "SOLTERO", "genero": "MASCULINO", "texto_raw": "Carta de Instrucción"},
+    b"%PDF-1.4 constancia": {"_tipo_documento": "constancia", "numero_carta": "NO_ENCONTRADO", "numero_credito": "1588776655",
+        "nombre_acreditado": "NO_ENCONTRADO", "monto_credito": "$198,640.00", "fecha_liquidacion": "NO_ENCONTRADO", "fecha_expedicion": "NO_ENCONTRADO",
+        "folio_real": "cincuenta y dos mil ochocientos diecisiete", "numero_escritura": "ocho mil ciento veinticuatro", "fecha_escritura": "NO_ENCONTRADO",
+        "notario_origen_completo": "del Licenciado Roberto Diaz Mendoza, Notario Público número veinticuatro del Estado de México",
+        "datos_inmueble": "EL INMUEBLE CASA, CONSTRUIDO SOBRE EL LOTE catorce, DE LA MANZANA tres", "oficina_registral": "Toluca",
+        "tiene_conyuge": "No", "entidad_financiera": "INFONAVIT", "estado_civil": "SOLTERO", "texto_raw": "FOLIO REAL ELECTRÓNICO"},
+}
+_leidos = []
+def _extraer_falso(ruta):
+    with open(ruta, "rb") as f:
+        k = f.read()
+    _leidos.append(k)
+    return dict(_LECT[k])
+_docs.configurado = lambda: True
+_docs._subir = lambda k, c: _alm.__setitem__(k, c)
+_docs._bajar = lambda k: _alm[k]
+_docs._borrar = lambda k: _alm.pop(k, None)
+_srv.extraer_datos_pdf = _extraer_falso
+try:
+    _dpdf, _a, _s = main.leer_grupo([dict(v) for v in _LECT.values()], ["carta.pdf", "constancia.pdf"], "1588776655")
+    _r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "cot", "plantilla": "CDMX_AP_H_SOLTERO", "datos": _dpdf}]})
+    _idc = _r.json()["resultados"][0]["expediente_id"]
+    _leidos.clear()
+    from database import SessionLocal as _SLc  # noqa: E402
+    _db = _SLc()
+    import models as _mc  # noqa: E402
+    _ec = _db.get(_mc.Expediente, uuid.UUID(_idc))
+    _docs.guardar_pdf(_db, _ec, "carta", "carta.pdf", b"%PDF-1.4 carta", _opr)
+    _docs.guardar_pdf(_db, _ec, "constancia", "constancia.pdf", b"%PDF-1.4 constancia", _opr)
+    _db.close()
+    chk("cotejo: al abrir todavía no hay cotejo", c_rv.get(f"/api/revision/{_idc}", headers=_hr).json().get("alertas_pdf") is None)
+    _c = c_rv.get(f"/api/revision/{_idc}/cotejo", headers=_hr).json()
+    chk("cotejo: el Word coincide con los PDF", _c["estado"] == "listo" and _c["diferencias"] == [] and "Número de carta" in _c["revisados"], str(_c)[:400])
+    chk("cotejo: ya se guarda (no se vuelve a leer)", c_rv.get(f"/api/revision/{_idc}", headers=_hr).json().get("alertas_pdf") == [])
+    _leidos.clear()
+    c_op.put(f"/api/expedientes/{_idc}/editar", headers=_ho, json={"datos": {"numero_carta": '"0587654312" (cero cinco ocho siete seis cinco cuatro tres uno dos)'}})
+    _c = c_rv.get(f"/api/revision/{_idc}/cotejo", headers=_hr).json()
+    chk("cotejo: detecta el número de carta distinto", [d["campo"] for d in _c["diferencias"]] == ["numero_carta"]
+        and _c["diferencias"][0]["pdf"] == "0587654321" and _c["diferencias"][0]["word"] == "0587654312", str(_c.get("diferencias"))[:300])
+    chk("cotejo: el PDF no se vuelve a leer (se guardó lo leído)", _leidos == [], len(_leidos))
+    _fb = next(x for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"] if x["id"] == _idc)
+    chk("cotejo: la alerta sale en la bandeja", "No coincide con la carta: Número de carta" in _fb["alertas"], _fb["alertas"])
+    chk("cotejo: el dueño también lo ve", c_op.get(f"/api/revision/{_idc}/cotejo", headers=_ho).json().get("estado") == "listo")
+    _w = _cot.comparar({}, {"numero_carta": "0587654321", "numero_escritura": "ocho mil ciento veinticuatro"}, "carta 0587654321, escritura 8124")
+    chk("cotejo: con un Word subido busca el dato dentro del Word", _w["diferencias"] == [], _w)
+finally:
+    _docs.configurado, _docs._subir, _docs._bajar, _docs._borrar, _srv.extraer_datos_pdf = _orig
 _r = c_cm.put("/api/revision/admin/reglas", headers=_hc, json={"escritura": False})
 _fb = next(x for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"] if x["id"] == _idr)
 chk("revisión: el admin apaga una alerta", not any("escritura" in a.lower() for a in _fb["alertas"]), _fb["alertas"])

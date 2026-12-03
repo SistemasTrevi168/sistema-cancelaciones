@@ -246,8 +246,8 @@ export default function TabIndividual() {
           <p style={{ fontSize: '12px', color: theme.textSecondary, margin: '6px 0 0 0' }}>
             Al leer los documentos, el sistema te sugiere la plantilla.
           </p>
-          <div style={{ marginTop: 12 }}><SelectorFase id="fase-individual" /></div>
         </div>
+        <div style={{ flex: 1, minWidth: '240px', alignSelf: 'flex-start' }}><SelectorFase id="fase-individual" grande /></div>
 
         <div style={{ flex: 1, minWidth: '240px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {loading && (

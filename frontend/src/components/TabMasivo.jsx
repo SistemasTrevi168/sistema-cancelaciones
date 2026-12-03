@@ -225,8 +225,8 @@ export default function TabMasivo() {
               <p style={{ fontSize: '12px', color: theme.textSecondary, margin: '6px 0 0 0' }}>
                 Cada carta se junta con su constancia por el número de crédito (o por el nombre del acreditado). Después puedes mover archivos entre expedientes.
               </p>
-              <div style={{ marginTop: 12 }}><SelectorFase id="fase-lote" /></div>
             </div>
+            <div style={{ flex: 1, minWidth: '240px', alignSelf: 'flex-start' }}><SelectorFase id="fase-lote" grande /></div>
 
             <div style={{ flex: 1, minWidth: '240px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {batchLoading && (

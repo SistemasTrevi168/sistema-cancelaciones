@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BarChart3, ClipboardCheck, Edit3, Home, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
+  BarChart3, ClipboardCheck, FolderOpen, Edit3, Home, FileSpreadsheet, FileStack, LayoutDashboard, UserCog, FileText, FolderPlus, History, Inbox, LogOut, Moon, Share2, Sun, Users, Send
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import Avatar from './Avatar';
@@ -293,6 +293,17 @@ export default function Sidebar() {
                     {(notificaciones?.lista || []).some((x) => !x.leida && x.tipo === 'revision' && x.datos?.accion === 'corregido') && <span className="punto-nuevo" title="Hay expedientes corregidos por revisar" />}
                   </button>
                 )}
+                {esRevisor && puedeServidor?.('fases') && (
+                  <button
+                    onClick={() => setActiveTab('fases')}
+                    data-tab="fases"
+                    aria-current={activeTab === 'fases' ? 'page' : undefined}
+                    className="nav-item"
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: 'none', backgroundColor: 'transparent', color: activeTab === 'fases' ? '#fff' : theme.textSecondary, fontWeight: '600', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'left', transition: 'color 0.25s ease', position: 'relative', zIndex: 1 }}
+                  >
+                    <FolderOpen size={18} /> Fases
+                  </button>
+                )}
                 {esRevisor && puedeServidor?.('revision') && (
                   <button
                     onClick={() => setActiveTab('historial_revision')}
@@ -355,6 +366,17 @@ export default function Sidebar() {
                     <div style={{ height: '1px', backgroundColor: theme.border, margin: '12px 0' }} />
                     <span style={{ fontSize: '11px', fontWeight: '700', color: theme.textSecondary, textTransform: 'uppercase', paddingLeft: '14px', marginBottom: '4px', letterSpacing: '0.5px' }}>Administración</span>
                     
+                    {puedeServidor?.('fases') && (
+                    <button
+                      onClick={() => setActiveTab('fases')}
+                      data-tab="fases"
+                      aria-current={activeTab === 'fases' ? 'page' : undefined}
+                      className="nav-item"
+                      style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: 'none', backgroundColor: 'transparent', color: activeTab === 'fases' ? '#fff' : theme.textSecondary, fontWeight: '600', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'left', transition: 'color 0.25s ease', position: 'relative', zIndex: 1 }}
+                    >
+                      <FolderOpen size={18} /> Fases
+                    </button>
+                    )}
                     {puedeServidor?.('panel_admin') && (
                     <button
                       onClick={() => setActiveTab('panel')}

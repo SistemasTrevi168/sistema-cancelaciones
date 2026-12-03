@@ -4,6 +4,7 @@ import IconoArchivo from './IconoArchivo';
 import { tipoDeArchivo } from '../tiposArchivo';
 import { avisar } from '../ui/notificaciones';
 import Selector from './Selector';
+import SelectorFase from './SelectorFase';
 import OpcionesPlantilla from './OpcionesPlantilla';
 
 export default function TabExcel() {
@@ -56,6 +57,7 @@ export default function TabExcel() {
           <OpcionesPlantilla />
         </Selector>
       </div>
+      <div style={{ marginBottom: '16px', maxWidth: 420 }}><SelectorFase id="fase-excel" /></div>
 
       {/* ZONA DE ARRASTRE O TABLA DE PREVISUALIZACIÓN */}
       {!filasPreview || filasPreview.length === 0 ? (

@@ -42,6 +42,7 @@ class Expediente(Base):
     ruta_pdf_constancia = Column(String, nullable=True)
     ruta_pdf_carta = Column(String, nullable=True)
     ruta_word_generado = Column(String, nullable=True)
+    fase_id = Column(String, index=True, nullable=True)   # Fases: a qué fase pertenece (una sola)
     fecha_creacion = Column(DateTime(timezone=True), server_default=func.now())
 
 class Sesion(Base):
@@ -304,3 +305,14 @@ class EventoRevision(Base):
     accion = Column(String, nullable=False)                     # observaciones / aprobado / cerrada / reabierta / editada / eliminada / atendida / corregido
     detalle = Column(JSON, nullable=True)                       # {textos: [...], campo, respuesta, ...}
     creado_en = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class Fase(Base):
+    """Fases: carpetas donde se acomodan los expedientes del sistema (cada expediente en una sola)."""
+    __tablename__ = "fases"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    nombre = Column(String, nullable=False)
+    descripcion = Column(Text, nullable=True)
+    creado_por = Column(String, nullable=True)
+    creado_en = Column(DateTime(timezone=True), server_default=func.now())

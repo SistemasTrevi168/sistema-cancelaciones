@@ -12,6 +12,7 @@ import { esPlantillaCoac } from '../camposExpediente';
 import IconoArchivo from './IconoArchivo';
 import OpcionesPlantilla from './OpcionesPlantilla';
 import PanelObservacionesEdicion from './PanelObservacionesEdicion';
+import SelectorFase from './SelectorFase';
 import SugerenciaPlantilla from './SugerenciaPlantilla';
 import VisorDocumentos from './VisorDocumentos';
 import Selector from './Selector';
@@ -177,6 +178,7 @@ export default function EspacioExpediente({
             <OpcionesPlantilla />
           </Selector>
           <SugerenciaPlantilla sugerencia={sugerencia} actual={plantilla} onUsar={onUsarSugerida} compacto />
+          {!edicion && <div className="espacio-fase"><SelectorFase id={`${prefijo}_fase`} compacto /></div>}
         </div>
       </header>
 

@@ -4160,3 +4160,9 @@ button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
 /* Mi Historial: pestañas Expedientes / Revisiones */
 .historial-vistas { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid; border-radius: 12px; }
 .historial-vistas button { border: none; background: transparent; border-radius: 9px; padding: 7px 16px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+
+/* Fases */
+.chip-fase { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; border-radius: 99px; padding: 2px 8px; color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; margin: 3px 4px 0 0; }
+.espacio-fase { margin-left: auto; }
+.tarjeta-fase:hover { border-color: #c4b5fd !important; box-shadow: 0 6px 18px -8px rgba(109, 40, 217, .35); }
+@media (max-width: 768px) { .espacio-fase { margin-left: 0; width: 100%; } }

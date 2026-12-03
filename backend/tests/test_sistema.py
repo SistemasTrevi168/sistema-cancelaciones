@@ -1239,6 +1239,35 @@ _ida = _r.json()["resultados"][0]["expediente_id"]
 chk("revisión: con «todos» ve también los de otros usuarios", _ida in {x["id"] for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]})
 c_cm.put("/api/revision/admin/asignaciones", headers=_hc, json={"revisor": _rv, "operadores": [_opr]})
 chk("revisión: al quitar «todos» ya no los ve", _ida not in {x["id"] for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]})
+# --- Fases ---
+_r = c_cm.post("/api/fases", headers=_hc, json={"nombre": "Fase 1", "descripcion": "Primer lote"})
+chk("fases: el admin crea una fase", _r.status_code == 200 and _r.json()["nombre"] == "Fase 1", _r.text[:200])
+_f1 = _r.json()["id"]
+chk("fases: no se repite el nombre", c_cm.post("/api/fases", headers=_hc, json={"nombre": "fase 1"}).status_code == 400)
+chk("fases: un operador no crea fases", c_op.post("/api/fases", headers=_ho, json={"nombre": "X"}).status_code == 403)
+chk("fases: el operador ve la lista para elegir", [f["nombre"] for f in c_op.get("/api/fases", headers=_ho).json()["fases"]] == ["Fase 1"])
+_r = c_op.post("/api/expedientes/guardar", headers={**_ho, "X-Fase": _f1}, json={"expedientes": [{"ref": "fz", "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": "1588000111", "nombre_acreditado": "CON FASE"}}]})
+_idf = _r.json()["resultados"][0]["expediente_id"]
+_fx = c_cm.get(f"/api/fases/{_f1}/expedientes", headers=_hc).json()
+chk("fases: al generar con la fase elegida queda en ella", [x["id"] for x in _fx["expedientes"]] == [_idf], str(_fx)[:200])
+_hfx = next(x for x in c_op.get("/api/expedientes", headers=_ho).json() if x["id"] == _idf)
+chk("fases: Mi Historial dice la fase", _hfx.get("fase_id") == _f1)
+_r = c_op.post("/api/expedientes/guardar", headers={**_ho, "X-Fase": "no-existe"}, json={"expedientes": [{"ref": "fz2", "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": "1588000112", "nombre_acreditado": "FASE INVALIDA"}}]})
+_idf2 = _r.json()["resultados"][0]["expediente_id"]
+chk("fases: una fase que no existe se ignora", _idf2 in {x["id"] for x in c_cm.get("/api/fases/sin/expedientes", headers=_hc).json()["expedientes"]})
+_r = c_cm.post("/api/fases", headers=_hc, json={"nombre": "Fase 2"}); _f2 = _r.json()["id"]
+_r = c_cm.post("/api/fases/asignar", headers=_hc, json={"ids": [_idf, _idf2], "fase_id": _f2})
+chk("fases: el admin mueve expedientes a otra fase", _r.status_code == 200 and _r.json()["actualizados"] == 2)
+_lf = {f["id"]: f for f in c_cm.get("/api/fases", headers=_hc).json()["fases"]}
+chk("fases: cada expediente en una sola fase", _lf[_f1]["expedientes"] == 0 and _lf[_f2]["expedientes"] == 2, _lf)
+chk("fases: el revisor ve las fases", c_rv.get(f"/api/fases/{_f2}/expedientes", headers=_hr).status_code == 200)
+chk("fases: el revisor no mueve", c_rv.post("/api/fases/asignar", headers=_hr, json={"ids": [_idf], "fase_id": _f1}).status_code == 403)
+chk("fases: un operador no ve el apartado", c_op.get(f"/api/fases/{_f2}/expedientes", headers=_ho).status_code == 403)
+_r = c_cm.put(f"/api/fases/{_f2}", headers=_hc, json={"nombre": "Fase 2 · diciembre"})
+chk("fases: el admin edita la fase", _r.status_code == 200 and _r.json()["nombre"] == "Fase 2 · diciembre")
+_r = c_cm.delete(f"/api/fases/{_f2}", headers=_hc)
+chk("fases: eliminar la fase no borra expedientes", _r.status_code == 200 and _r.json()["sin_fase"] == 2
+    and {_idf, _idf2} <= {x["id"] for x in c_cm.get("/api/fases/sin/expedientes", headers=_hc).json()["expedientes"]})
 _hv = c_rv.get("/api/revision/historial", headers=_hr).json()["expedientes"]
 _fv = next((x for x in _hv if x["id"] == _idr), None)
 chk("revisión: el historial del revisor tiene lo que ya revisó", _fv is not None and _fv["observaciones_enviadas"] == 1 and _fv["revisado_en"], str(_hv)[:300])

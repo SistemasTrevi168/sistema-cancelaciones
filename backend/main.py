@@ -37,6 +37,7 @@ import inmueble as redaccion_inmueble
 import complementarios
 import subrayados
 import completar
+import fases
 import folios
 import testimonios
 import revision
@@ -59,6 +60,8 @@ try:
         for _col in ("user_agent VARCHAR", "ip VARCHAR", "ultimo_uso TIMESTAMP WITH TIME ZONE", "mantener BOOLEAN DEFAULT FALSE"):
             _conn.execute(text(f"ALTER TABLE sesiones ADD COLUMN IF NOT EXISTS {_col}"))
         _conn.execute(text("ALTER TABLE notificaciones ADD COLUMN IF NOT EXISTS archivada_en TIMESTAMP WITH TIME ZONE"))
+        _conn.execute(text("ALTER TABLE expedientes ADD COLUMN IF NOT EXISTS fase_id VARCHAR"))
+        _conn.execute(text("CREATE INDEX IF NOT EXISTS ix_expedientes_fase_id ON expedientes (fase_id)"))
 except Exception as _e:
     print(f"Aviso al actualizar la tabla usuarios: {_e}")
 
@@ -985,6 +988,8 @@ origins = [
     "https://sistema-cancelaciones.vercel.app",
 ]
 
+# Fases: la fase elegida al generar llega en el encabezado X-Fase
+app.add_middleware(fases.MiddlewareFase)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -1009,6 +1014,7 @@ app.include_router(subrayados.router)
 app.include_router(completar.router)
 app.include_router(testimonios.router)
 app.include_router(revision.router)
+app.include_router(fases.router)
 # Guardar los PDF de los expedientes: solo si están las variables del almacenamiento (Backblaze B2 / S3)
 if documentos.configurado() and "documentos" not in auth.FUNCIONES:
     auth.FUNCIONES.append("documentos")
@@ -1131,6 +1137,7 @@ def renglon_historial(exp) -> Dict[str, Any]:
         "hora": hora_sola,
         "manera": exp.manera,
         "estado": estado_de(exp),
+        "fase_id": getattr(exp, "fase_id", None),
         "observaciones": datos.get("observaciones") or "",
         # Versión de plantilla con la que se generó, y si la plantilla cambió desde entonces
         "plantilla_version": datos_raw.get("_plantilla_version"),

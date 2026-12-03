@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { api, API_BASE, alExpirarSesion, encabezadosSesion, guardarToken } from './api';
+import { api, API_BASE, alExpirarSesion, encabezadosSesion, guardarToken, ponerFaseAlGenerar } from './api';
 import { AppContext } from './AppContext';
 import LoginScreen from './components/LoginScreen';
 import LogoutModal from './components/LogoutModal';
@@ -38,6 +38,7 @@ import TabRevisorInicio from './components/TabRevisorInicio';
 import TabHistorialRevision from './components/TabHistorialRevision';
 import ModalRevision from './components/ModalRevision';
 import PanelObservacionesEdicion from './components/PanelObservacionesEdicion';
+import TabFases from './components/TabFases';
 import TabPanelAdmin from './components/TabPanelAdmin';
 import TabPerfil from './components/TabPerfil';
 import NavegacionMovil from './components/NavegacionMovil';
@@ -2127,11 +2128,35 @@ const handleExcelSubmit = async (e) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, currentUser?.username, funcionesServidor]);
 
+  // Fases: la lista (para elegir al generar y para el apartado) y la fase elegida al generar (se recuerda)
+  const [fases, setFases] = useState([]);
+  const claveFase = `fase_al_generar_${currentUser?.username || ''}`;
+  const [faseElegida, setFaseElegidaEstado] = useState('');
+  const cargarFases = useCallback(() => {
+    if (!isAuthenticated || !funcionesServidor.includes('fases')) return Promise.resolve();
+    return api.get('/fases').then((r) => {
+      const lista = r.data?.fases || [];
+      setFases(lista);
+      let guardada = '';
+      try { guardada = localStorage.getItem(claveFase) || ''; } catch { /* sin almacenamiento */ }
+      setFaseElegidaEstado(lista.some((f) => f.id === guardada) ? guardada : '');
+    }).catch(() => {});
+  }, [isAuthenticated, funcionesServidor, claveFase]);
+  useEffect(() => { cargarFases(); }, [cargarFases]);
+  const setFaseElegida = (id) => {
+    setFaseElegidaEstado(id || '');
+    try { localStorage.setItem(claveFase, id || ''); } catch { /* sin almacenamiento */ }
+  };
+  // Mientras se edita un expediente ya guardado no se manda fase (no se crea uno nuevo)
+  useEffect(() => { ponerFaseAlGenerar(edicionSingle ? '' : faseElegida); }, [faseElegida, edicionSingle]);
+
   // El revisor nunca edita: solo tiene su Inicio, la Bandeja de revisión y Mis revisiones
   // (se ajusta durante el render, antes de dibujar la pestaña que no le corresponde)
   if (esRevisor && (PESTANAS_OPERADOR.includes(activeTab) || activeTab === 'compartidos')) setActiveTab('inicio_revisor');
   // La revisión es solo para los revisores (el administrador asigna y recibe las revisiones de lo suyo)
   if (!esRevisor && ['revision', 'inicio_revisor', 'historial_revision'].includes(activeTab)) setActiveTab(esAdmin ? 'history' : 'single');
+  // Fases: solo administradores y revisores
+  if (activeTab === 'fases' && !esAdmin && !esRevisor) setActiveTab('single');
   // --- CÁLCULOS DINÁMICOS DE FECHAS, SEMANAS Y DÍAS DEL MES ---
   const getWeekOfMonth = (date) => {
     const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
@@ -2793,6 +2818,10 @@ const cambiarEstado = async (ids, estado) => {
     revisionAbrir,
     setRevisionAbrir,
     abrirRevision: (id) => setRevisionModal(String(id)),
+    fases,
+    cargarFases,
+    faseElegida,
+    setFaseElegida,
     irACompartidos: () => { if (esRevisor) { cambiarPestana('revision'); return; } setHayCompartidos(true); if (activeTab === 'compartidos') cargarHistorialUsuario('compartidos'); else cambiarPestana('compartidos'); },
     setArchivoExcel,
     setCargando,
@@ -2894,6 +2923,7 @@ const cambiarEstado = async (ids, estado) => {
               {activeTab === 'revision' && puedeServidor('revision') && esRevisor && <TabRevision />}
               {activeTab === 'inicio_revisor' && puedeServidor('revision') && esRevisor && <TabRevisorInicio />}
               {activeTab === 'historial_revision' && puedeServidor('revision') && esRevisor && <TabHistorialRevision />}
+              {activeTab === 'fases' && puedeServidor('fases') && (esAdmin || esRevisor) && <TabFases />}
               {activeTab === 'history' && <TabHistorial />}
               {activeTab === 'compartidos' && !esRevisor && <TabHistorial />}
               {activeTab === 'users' && esAdmin && <TabUsuarios />}

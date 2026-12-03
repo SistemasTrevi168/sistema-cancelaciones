@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpDown, CalendarDays, MessageCircle, FileArchive, FileText, ChevronLeft, Pencil, ChevronRight, Download, Eye, FileStack, Filter, History, Inbox, ListChecks, Loader2, MessageSquareText, RefreshCw, RotateCcw, Search, Share2, ShieldAlert, Users, X,
+  ArrowUpDown, CalendarDays, FolderOpen, MessageCircle, FileArchive, FileText, ChevronLeft, Pencil, ChevronRight, Download, Eye, FileStack, Filter, History, Inbox, ListChecks, Loader2, MessageSquareText, RefreshCw, RotateCcw, Search, Share2, ShieldAlert, Users, X,
 } from 'lucide-react';
 import { etiquetaCampo, revisarIncidencia } from '../datosFaltantes';
 import { useApp } from '../AppContext';
@@ -66,6 +66,7 @@ export default function TabHistorial() {
     conteoEstados,
     cambiarEstado,
     puedeServidor,
+    fases,
     setModalCompletarPdfs,
     actualizarObservaciones,
     actualizarComentarios,
@@ -110,6 +111,18 @@ export default function TabHistorial() {
     return nuevo;
   });
   const quitarMarcas = () => { setMarcados({}); setVerMarcados(false); };
+  // Fases: meter los marcados a una fase (o quitarlos de la suya). Solo administradores.
+  const meterAFase = async (valor) => {
+    if (!valor) return;
+    const faseId = valor === '__sin' ? null : valor;
+    const ids = [...marcadosIds];
+    try {
+      await api.post('/fases/asignar', { ids, fase_id: faseId });
+      setHistorial?.((h) => (h || []).map((x) => (ids.includes(idDe(x)) ? { ...x, fase_id: faseId } : x)));
+      avisar.exito(faseId ? `${ids.length} expediente(s) en ${(fases || []).find((f) => f.id === faseId)?.nombre}.` : `${ids.length} expediente(s) sin fase.`);
+      quitarMarcas();
+    } catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo meter a la fase.'); }
+  };
   // Años con expedientes (para «Elegir fecha»)
   const anios = [...new Set([new Date().getFullYear(), ...(historial || []).map((h) => parsearFechaExpediente(h)?.year).filter(Boolean)])].sort((a, b) => b - a);
   const hayFiltros = !!searchQuery || filterPeriod !== 'all' || filtroEstado !== 'todos';
@@ -386,6 +399,14 @@ export default function TabHistorial() {
                       <Share2 size={14} /> Compartir ({marcadosIds.length})
                     </button>
                   )}
+                  {!enCompartidos && esAdmin && puedeServidor('fases') && (fases || []).length > 0 && (
+                    <Selector value="" aria-label="Meter a una fase" onChange={(e) => meterAFase(e.target.value)}
+                      style={{ border: '1px solid #ddd6fe', borderRadius: 9, padding: '6px 8px', fontSize: 13, fontWeight: 600, backgroundColor: theme.cardBg, color: '#6d28d9' }}>
+                      <option value="">Meter a fase ({marcadosIds.length})…</option>
+                      {fases.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+                      <option value="__sin">Quitar de su fase</option>
+                    </Selector>
+                  )}
                   <button type="button" className="enlace-pequeno" onClick={quitarMarcas} style={{ marginLeft: 'auto' }}>Quitar marcas</button>
                 </div>
               )}
@@ -490,6 +511,11 @@ export default function TabHistorial() {
                               {!enCompartidos && historialDeTodos && item.usuario_propietario && (
                                 <span className="chip-compartido-por" title={`Expediente de ${nombreDueno(item.usuario_propietario)}`}>
                                   <Users size={11} /> de {nombreDueno(item.usuario_propietario)}
+                                </span>
+                              )}
+                              {item.fase_id && (fases || []).some((f) => f.id === item.fase_id) && (
+                                <span className="chip-fase" title="Fase en la que está este expediente">
+                                  <FolderOpen size={11} /> {(fases || []).find((f) => f.id === item.fase_id)?.nombre}
                                 </span>
                               )}
                               {!enCompartidos && item.compartido_con?.length > 0 && (

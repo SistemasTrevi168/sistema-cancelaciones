@@ -7,6 +7,7 @@ import { useApp } from '../AppContext';
 import { avisar, confirmar } from '../ui/notificaciones';
 import { CAMPOS_BASE, esDatoVacio } from '../datosFaltantes';
 import { nombrePlantilla, PLANTILLA_POR_DEFECTO } from '../plantillasCatalogo';
+import SelectorFase from './SelectorFase';
 import { esPlantillaCoac } from '../camposExpediente';
 import IconoArchivo from './IconoArchivo';
 import OpcionesPlantilla from './OpcionesPlantilla';
@@ -194,6 +195,7 @@ export default function TabManual() {
               <OpcionesPlantilla />
             </Selector>
           </div>
+          <SelectorFase id="fase-manual" compacto />
           <div className="manual-avance">
             <div style={{ fontSize: '12px', fontWeight: 700, color: theme.textSecondary }}>
               {completos} de {requeridos.length} datos que usa la plantilla

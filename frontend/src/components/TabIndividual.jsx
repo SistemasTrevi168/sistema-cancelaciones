@@ -6,6 +6,7 @@ import { useApp } from '../AppContext';
 import ZonaArchivos from './ZonaArchivos';
 import OpcionesPlantilla from './OpcionesPlantilla';
 import EspacioExpediente from './EspacioExpediente';
+import SelectorFase from './SelectorFase';
 import Selector from './Selector';
 
 export default function TabIndividual() {
@@ -245,6 +246,7 @@ export default function TabIndividual() {
           <p style={{ fontSize: '12px', color: theme.textSecondary, margin: '6px 0 0 0' }}>
             Al leer los documentos, el sistema te sugiere la plantilla.
           </p>
+          <div style={{ marginTop: 12 }}><SelectorFase id="fase-individual" /></div>
         </div>
 
         <div style={{ flex: 1, minWidth: '240px', display: 'flex', flexDirection: 'column', gap: '10px' }}>

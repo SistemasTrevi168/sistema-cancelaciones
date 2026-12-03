@@ -53,9 +53,14 @@ export function encabezadosSesion(extra = {}) {
 let peticionesEnCurso = 0;
 export const hayPeticionesEnCurso = () => peticionesEnCurso > 0;
 
+// Fases: la fase elegida al generar va en el encabezado X-Fase (el expediente nuevo se guarda ya en ella)
+let faseAlGenerar = '';
+export function ponerFaseAlGenerar(id) { faseAlGenerar = id || ''; }
+
 api.interceptors.request.use((config) => {
   const token = leerToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (faseAlGenerar && (config.method || 'get').toLowerCase() === 'post') config.headers['X-Fase'] = faseAlGenerar;
   if (!config.sinActividad) { peticionesEnCurso += 1; config._contada = true; }
   return config;
 });

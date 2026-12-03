@@ -2911,7 +2911,7 @@ const cambiarEstado = async (ids, estado) => {
 
       {/* MODAL DE CIERRE DE SESIÓN */}
       {showLogoutModal && <LogoutModal />}
-      {activeTab === 'single' && edicionSingle?.id && !esRevisor && puedeServidor('revision') && <PanelObservacionesEdicion key={edicionSingle.id} expedienteId={edicionSingle.id} />}
+      {activeTab === 'single' && edicionSingle?.id && !esMovil && !esRevisor && puedeServidor('revision') && <PanelObservacionesEdicion key={edicionSingle.id} expedienteId={edicionSingle.id} />}
       {revisionModal && <ModalRevision id={revisionModal} onCerrar={() => setRevisionModal(null)} onCambio={() => { if (activeTab === 'history') cargarHistorialUsuario('history'); }} />}
       {modalCompartir && (
         <ModalCompartir {...modalCompartir} onCerrar={() => setModalCompartir(null)}

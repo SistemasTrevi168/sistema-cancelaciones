@@ -11,6 +11,7 @@ import useCoincidencias from '../ui/usarCoincidencias';
 import { esPlantillaCoac } from '../camposExpediente';
 import IconoArchivo from './IconoArchivo';
 import OpcionesPlantilla from './OpcionesPlantilla';
+import PanelObservacionesEdicion from './PanelObservacionesEdicion';
 import SugerenciaPlantilla from './SugerenciaPlantilla';
 import VisorDocumentos from './VisorDocumentos';
 import Selector from './Selector';
@@ -39,6 +40,10 @@ export default function EspacioExpediente({
   const plantillaLimpia = String(plantilla || '').replace(/\.docx$/i, '');
   const enUsoSugerida = !!sugerencia?.plantilla && sugerencia.plantilla === plantillaLimpia;
   const esCelular = useCelular();
+  // En celular/tablet las observaciones del revisor van aquí, dentro de la pantalla (en computadora flotan aparte)
+  const pantallaMovil = useCelular('(max-width: 1024px)');
+  const { esRevisor } = useApp();
+  const conPanelRevision = pantallaMovil && !esRevisor && puedeServidor('revision');
   // Tamaño del PDF y de los datos: se puede ajustar arrastrando las pestañas (y se recuerda en esta computadora)
   const ancho = useCelular('(min-width: 1101px)');
   const mediana = !ancho && !esCelular;
@@ -174,6 +179,9 @@ export default function EspacioExpediente({
           <SugerenciaPlantilla sugerencia={sugerencia} actual={plantilla} onUsar={onUsarSugerida} compacto />
         </div>
       </header>
+
+      {/* Celular/tablet: las observaciones del revisor a la vista, arriba de los datos */}
+      {edicion?.id && conPanelRevision && <PanelObservacionesEdicion key={edicion.id} expedienteId={edicion.id} enLinea />}
 
       {/* En celular: pestañas para cambiar entre los datos y el PDF */}
       <div className="espacio-pestanas" role="tablist" style={{ backgroundColor: theme.subtleBg, borderColor: theme.border }}>

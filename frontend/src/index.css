@@ -4153,3 +4153,6 @@ button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
   .revision-visor-pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .revision-visor-pdf > .visor-embebido { min-height: 0; }
 }
+/* En celular/tablet el recuadro va dentro de la pantalla de edición (arriba de los datos), no flotando */
+.panel-obs-edicion.en-linea { position: static; width: auto; margin: 10px 12px 0; box-shadow: none; max-height: none; }
+.panel-obs-edicion.en-linea .panel-obs-edicion-cuerpo { max-height: 55vh; }

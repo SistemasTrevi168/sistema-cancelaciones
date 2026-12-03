@@ -242,8 +242,8 @@ function RevisionExpediente({ id, onVolver }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}>
-        <section style={{ ...tarjeta, flex: '999 1 600px', minWidth: 0, overflow: 'hidden' }}>
+      <div className="revision-cuerpo" style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}>
+        <section className="revision-visor" style={{ ...tarjeta, flex: '999 1 600px', minWidth: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: 10, borderBottom: `1px solid ${theme.border}` }}>
             <button type="button" onClick={() => setVista('word')} style={pestana('word')}><FileText size={13} /> Word de Folios</button>
             <button type="button" onClick={() => setVista('pdf')} style={pestana('pdf')}>Carta y constancia (PDF)</button>
@@ -269,7 +269,7 @@ function RevisionExpediente({ id, onVolver }) {
           ) : pdfs === 'sin' ? (
             <p style={{ padding: 20, color: theme.textSecondary }}>Este expediente no tiene PDF guardados en el sistema.</p>
           ) : (
-            <div style={{ padding: 8 }}><VisorDocumentos archivos={pdfs} actos={[]} destino={null} /></div>
+            <div className="revision-visor-pdf" style={{ padding: 8 }}><VisorDocumentos archivos={pdfs} actos={[]} destino={null} /></div>
           )}
         </section>
 

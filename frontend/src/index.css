@@ -4135,3 +4135,10 @@ button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
   }
   .revision-decision button { padding: 10px !important; font-size: 13px !important; }
 }
+
+/* Encabezado de la revisión: estado y «Solo lectura» juntos (a la derecha en computadora, abajo en celular) */
+.revision-cabeza-chips { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 768px) {
+  .revision-cabeza-chips { margin-left: 0; width: 100%; }
+  .revision-cabeza-chips > span:last-child { font-size: 11.5px !important; }
+}

@@ -1,5 +1,5 @@
 import { renderAsync } from 'docx-preview';
-import { ChevronDown, ChevronUp, Highlighter, Loader2, Maximize2, Minimize2, Search, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronUp, Highlighter, List, Loader2, Maximize2, Minimize2, Search, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
@@ -131,6 +131,8 @@ export default function WordMarcado({ expedienteId, marcas = [], editable = fals
   const [busqueda, setBusqueda] = useState('');
   const [actual, setActual] = useState(0);
   const [encontrados, setEncontrados] = useState(0);
+  const [verLista, setVerLista] = useState(false);
+  const irA = useRef(null); // subrayado al que hay que llevar la vista (desde la lista)
   const escala = escalaManual ?? escalaAjuste;
 
   useEffect(() => {
@@ -178,7 +180,10 @@ export default function WordMarcado({ expedienteId, marcas = [], editable = fals
     setNoEncontradas(faltan);
     const { total, elemento } = marcarBusqueda(caja.current, busqueda, actual);
     setEncontrados(total);
-    elemento?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (irA.current) {
+      caja.current.querySelector(`mark[data-marca="${irA.current}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      irA.current = null;
+    } else elemento?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [estado, marcas, seleccion, titulos, busqueda, actual]);
 
   const alSoltar = useCallback(() => {
@@ -236,11 +241,35 @@ export default function WordMarcado({ expedienteId, marcas = [], editable = fals
             <button type="button" style={btn} title="Siguiente (Enter)" onClick={() => siguiente(1)}><ChevronDown size={15} /></button>
           </>
         )}
+        {marcas.length > 0 && (
+          <button type="button" style={{ ...btn, padding: '6px 10px', backgroundColor: verLista ? theme.subtleBg : theme.cardBg }} aria-expanded={verLista} onClick={() => setVerLista((v) => !v)} title="Ver la lista de lo subrayado en el Word">
+            <List size={15} /> {marcas.length} subrayado{marcas.length === 1 ? '' : 's'}
+          </button>
+        )}
         <button type="button" style={btn} title="Alejar" onClick={() => setEscalaManual(Math.max(0.3, +(escala - 0.1).toFixed(2)))}><ZoomOut size={15} /></button>
         <button type="button" style={{ ...btn, minWidth: 50 }} title="Ajustar al ancho" onClick={() => setEscalaManual(null)}>{Math.round(escala * 100)}%</button>
         <button type="button" style={btn} title="Acercar" onClick={() => setEscalaManual(Math.min(3, +(escala + 0.1).toFixed(2)))}><ZoomIn size={15} /></button>
         <button type="button" style={btn} title={amplio ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa'} onClick={() => { setAmplio(!amplio); setBoton(null); }}>{amplio ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
       </header>
+      {verLista && marcas.length > 0 && (
+        <div style={{ maxHeight: 180, overflowY: 'auto', borderBottom: `1px solid ${theme.border}`, backgroundColor: theme.cardBg }}>
+          {marcas.map((m, i) => (
+            <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', fontSize: 12.5, borderTop: i ? `1px solid ${theme.border}` : 'none', backgroundColor: m.id === seleccion ? theme.subtleBg : 'transparent' }}>
+              <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: colorSubrayado(m.color), flexShrink: 0 }} />
+              <button type="button" onClick={() => { irA.current = m.id; onSeleccion?.(m.id); }} title="Ir a este subrayado"
+                style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: theme.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', font: 'inherit' }}>
+                «{m.texto}»{titulos[m.id] ? <span style={{ color: theme.textSecondary }}> · {titulos[m.id]}</span> : null}
+              </button>
+              {editable && (
+                <button type="button" onClick={() => { onMarcas?.(marcas.filter((x) => x.id !== m.id)); if (seleccion === m.id) onSeleccion?.(null); }} aria-label="Quitar subrayado" title="Quitar subrayado"
+                  style={{ display: 'inline-flex', border: `1px solid ${theme.border}`, background: theme.cardBg, color: '#b91c1c', borderRadius: 7, padding: 4, cursor: 'pointer' }}>
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {editable && marcaSel && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', fontSize: '12.5px', borderBottom: `1px solid ${theme.border}`, backgroundColor: theme.subtleBg, color: theme.textPrimary }}>
           <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: colorSubrayado(marcaSel.color), flexShrink: 0 }} />

@@ -410,16 +410,48 @@ def agregar_observacion(expediente_id: str, payload: Dict[str, Any] = Body(...),
 
 @router.delete("/observaciones/{observacion_id}")
 def borrar_observacion(observacion_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
-    """El revisor quita una observación que todavía no envía."""
+    """El revisor elimina una observación (también una ya enviada, si se equivocó)."""
     o = db.query(models.ObservacionRevision).filter(models.ObservacionRevision.id == observacion_id).first()
     if not o:
         raise HTTPException(status_code=404, detail="Observación no encontrada")
-    _para_revisar(db, o.expediente_id, usuario)
-    if o.enviada:
-        raise HTTPException(status_code=400, detail="Esa observación ya se envió: ciérrala en lugar de borrarla.")
+    exp = _para_revisar(db, o.expediente_id, usuario)
     db.delete(o)
+    db.flush()
+    # Sin observaciones enviadas, el expediente vuelve a «Pendiente»; si las que quedan ya están atendidas, a «Corregido»
+    r = _revision(db, exp.id)
+    if r and r.estado in ("con_observaciones", "corregido"):
+        enviadas = [x for x in _observaciones(db, exp.id) if x.enviada]
+        if not enviadas:
+            r.estado = "pendiente"
+        elif r.estado == "con_observaciones" and not any(x.estado == "pendiente" for x in enviadas):
+            r.estado = "corregido"
     db.commit()
-    return {"status": "exito"}
+    return {"status": "exito", "estado": r.estado if r else "pendiente"}
+
+
+@router.put("/observaciones/{observacion_id}")
+def editar_observacion(observacion_id: str, payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db),
+                       usuario: dict = Depends(require_user)):
+    """El revisor corrige el texto (o el dato) de una observación que todavía no se cierra."""
+    o = db.query(models.ObservacionRevision).filter(models.ObservacionRevision.id == observacion_id).first()
+    if not o:
+        raise HTTPException(status_code=404, detail="Observación no encontrada")
+    exp = _para_revisar(db, o.expediente_id, usuario)
+    if o.estado == "cerrada":
+        raise HTTPException(status_code=400, detail="Esa observación ya está cerrada: reábrela para cambiarla.")
+    texto = str(payload.get("texto") if payload.get("texto") is not None else o.texto).strip()
+    if not texto:
+        raise HTTPException(status_code=400, detail="Escribe la observación.")
+    o.texto = texto[:2000]
+    if "campo" in payload:
+        o.campo = str(payload.get("campo") or "")[:80]
+    if o.enviada and o.estado == "pendiente":
+        nombres = _nombres(db)
+        acreditado = (exp.datos_extraidos or {}).get("nombre_acreditado") or "el expediente"
+        _notificar(db, exp.usuario_propietario, usuario["username"], f"{nombres.get(usuario['username'], usuario['username'])} cambió una observación",
+                   f"{acreditado}: {o.texto[:140]}", exp, "editada")
+    db.commit()
+    return {"observacion": _obs_json(o, _nombres(db))}
 
 
 def _notificar(db: Session, para: str, de: str, titulo: str, mensaje: str, exp, accion: str):

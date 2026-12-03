@@ -196,6 +196,18 @@ function RevisionExpediente({ id, onVolver }) {
       await cargar();
     } catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo agregar.'); } finally { setOcupado(false); }
   };
+  // Corregir o eliminar una observación (también ya enviada)
+  const [editando, setEditando] = useState(null); // { id, texto }
+  const guardarEdicion = async () => {
+    if (!editando?.texto.trim()) { avisar.aviso('Escribe la observación.'); return; }
+    setOcupado(true);
+    try { await api.put(`/revision/observaciones/${editando.id}`, { texto: editando.texto }); setEditando(null); avisar.exito('Observación corregida.'); await cargar(); }
+    catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo guardar.'); } finally { setOcupado(false); }
+  };
+  const eliminar = async (o) => {
+    if (o.enviada && !(await confirmar('Se quita también para el dueño del expediente.', { titulo: '¿Eliminar esta observación?', textoConfirmar: 'Eliminar', peligro: true }))) return;
+    await accion(() => api.delete(`/revision/observaciones/${o.id}`), 'Observación eliminada.');
+  };
   const accion = async (fn, ok) => {
     setOcupado(true);
     try { await fn(); await cargar(); if (ok) avisar.exito(ok); } catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo.'); } finally { setOcupado(false); }
@@ -224,8 +236,10 @@ function RevisionExpediente({ id, onVolver }) {
           <h2 style={{ margin: 0, fontSize: 19, color: theme.textPrimary }}>{dx.nombre_acreditado || '(sin nombre)'}</h2>
           <div style={{ fontSize: 13, color: theme.textSecondary }}>Crédito {ex.numero_credito} · hecho por <b>{d.operador_nombre}</b> el {ex.fecha}{d.revisor ? ` · última revisión: ${d.revisor}` : ''}</div>
         </div>
-        <ChipRevision estado={d.estado} />
-        <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 99, padding: '4px 10px' }}>Solo lectura: aquí no se cambian datos ni el Word</span>
+        <div className="revision-cabeza-chips">
+          <ChipRevision estado={d.estado} />
+          <span style={{ fontSize: 12, fontWeight: 600, color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 99, padding: '4px 10px' }}>Solo lectura: aquí no se cambian datos ni el Word</span>
+        </div>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}>
@@ -314,7 +328,16 @@ function RevisionExpediente({ id, onVolver }) {
                     <b>{o.campo || 'General'}</b>
                     <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: e.color, background: e.fondo, borderRadius: 99, padding: '2px 8px' }}>{o.enviada || o.estado !== 'pendiente' ? e.texto : 'Sin enviar'}</span>
                   </div>
-                  <div style={{ margin: '6px 0' }}>{o.texto}</div>
+                  {editando?.id === o.id ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '6px 0' }}>
+                      <textarea rows={3} value={editando.texto} onChange={(ev) => setEditando({ ...editando, texto: ev.target.value })} aria-label="Corregir la observación" autoFocus
+                        style={{ border: `1px solid ${theme.border}`, borderRadius: 8, padding: 8, backgroundColor: theme.inputBg, color: theme.textPrimary, font: 'inherit', fontSize: 13, resize: 'vertical' }} />
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" disabled={ocupado} onClick={guardarEdicion} style={{ border: 'none', background: theme.accent, color: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Guardar</button>
+                        <button type="button" onClick={() => setEditando(null)} style={{ border: `1px solid ${theme.border}`, background: theme.cardBg, color: theme.textPrimary, borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer' }}>Cancelar</button>
+                      </div>
+                    </div>
+                  ) : <div style={{ margin: '6px 0' }}>{o.texto}</div>}
                   {o.marca?.texto && (
                     <button type="button" onClick={() => { setVista('word'); setSeleccion(o.marca.id); }} style={{ border: 'none', background: 'none', padding: 0, color: theme.accent, cursor: 'pointer', fontSize: 12, textAlign: 'left' }}>
                       Subrayado: «{o.marca.texto.length > 70 ? `${o.marca.texto.slice(0, 70)}…` : o.marca.texto}»
@@ -323,7 +346,8 @@ function RevisionExpediente({ id, onVolver }) {
                   {o.respuesta && <div style={{ fontSize: 12, color: '#1d4ed8', marginTop: 4 }}>Respuesta de {o.atendida_por}: {o.respuesta}</div>}
                   {d.puede_revisar && (
                     <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-                      {!o.enviada && o.estado === 'pendiente' && <button type="button" disabled={ocupado} onClick={() => accion(() => api.delete(`/revision/observaciones/${o.id}`))} style={{ border: `1px solid ${theme.border}`, background: theme.cardBg, color: '#b91c1c', borderRadius: 8, padding: '4px 8px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center' }}><Trash2 size={12} /> Quitar</button>}
+                      {o.estado !== 'cerrada' && editando?.id !== o.id && <button type="button" disabled={ocupado} onClick={() => setEditando({ id: o.id, texto: o.texto })} style={{ border: `1px solid ${theme.border}`, background: theme.cardBg, color: theme.textPrimary, borderRadius: 8, padding: '4px 8px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center' }}><PencilLine size={12} /> Editar</button>}
+                      <button type="button" disabled={ocupado} onClick={() => eliminar(o)} style={{ border: `1px solid ${theme.border}`, background: theme.cardBg, color: '#b91c1c', borderRadius: 8, padding: '4px 8px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center' }}><Trash2 size={12} /> Eliminar</button>
                       {o.estado === 'atendida' && <button type="button" disabled={ocupado} onClick={() => accion(() => api.post(`/revision/observaciones/${o.id}/cerrar`), 'Observación cerrada.')} style={{ border: 'none', background: '#15803d', color: '#fff', borderRadius: 8, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>Confirmar y cerrar</button>}
                       {o.estado !== 'pendiente' && <button type="button" disabled={ocupado} onClick={() => accion(() => api.post(`/revision/observaciones/${o.id}/reabrir`), 'Observación reabierta: se le avisó al dueño.')} style={{ border: `1px solid ${theme.border}`, background: theme.cardBg, color: theme.textPrimary, borderRadius: 8, padding: '4px 8px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center' }}><RotateCcw size={12} /> Reabrir</button>}
                     </div>

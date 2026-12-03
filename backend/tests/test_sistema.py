@@ -1187,6 +1187,13 @@ _o = c_rv.post(f"/api/revision/{_idr}/observaciones", headers=_hr, json={"campo"
        "documento": "word", "marca": {"id": "m1", "texto": "diez de septiembre", "color": "rosa"}}).json()["observacion"]
 chk("revisión: el dueño no ve las observaciones antes de que se envíen", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["observaciones"] == [])
 _r = c_rv.post(f"/api/revision/{_idr}/decision", headers=_hr, json={"decision": "observaciones"})
+_o2 = c_rv.post(f"/api/revision/{_idr}/observaciones", headers=_hr, json={"campo": "Monto", "texto": "Observación equivocada"}).json()
+_o2 = _o2.get("observacion", _o2)
+_r2 = c_rv.put(f"/api/revision/observaciones/{_o2['id']}", headers=_hr, json={"texto": "Observación corregida"})
+chk("revisión: el revisor edita una observación", _r2.status_code == 200 and _r2.json()["observacion"]["texto"] == "Observación corregida", _r2.text[:200])
+chk("revisión: el dueño no edita observaciones", c_op.put(f"/api/revision/observaciones/{_o2['id']}", headers=_ho, json={"texto": "x"}).status_code == 404)
+_r2 = c_rv.delete(f"/api/revision/observaciones/{_o2['id']}", headers=_hr)
+chk("revisión: el revisor elimina una observación", _r2.status_code == 200 and _o2["id"] not in {x["id"] for x in c_rv.get(f"/api/revision/{_idr}", headers=_hr).json()["observaciones"]}, _r2.text[:200])
 chk("revisión: enviar con observaciones", _r.status_code == 200 and _r.json()["estado"] == "con_observaciones", _r.text[:200])
 _ns = c_op.get("/api/notificaciones", headers=_ho).json()
 _ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns

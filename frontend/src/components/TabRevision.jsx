@@ -1,10 +1,11 @@
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileSearch, PencilLine, RefreshCw, ClipboardCheck, FileText, Loader2, MessageSquarePlus, RotateCcw, Search, Send, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
 import { etiquetaDe } from '../camposExpediente';
 import { avisar, confirmar } from '../ui/notificaciones';
 import { COLORES_SUBRAYADO } from '../ui/subrayados';
+import Paginador from './Paginador';
 import Selector from './Selector';
 import VisorDocumentos from './VisorDocumentos';
 import WordMarcado from './WordMarcado';
@@ -21,6 +22,7 @@ const ESTADOS_OBS = {
 };
 const CAMPOS = ['nombre_acreditado', 'nombre_conyuge', 'numero_credito', 'monto_credito', 'numero_escritura', 'fecha_escritura',
   'notario_origen_completo', 'folio_real', 'oficina_registral', 'datos_inmueble', 'numero_carta', 'fecha_expedicion', 'fecha_liquidacion', 'plantilla_seleccionada'];
+const POR_PAGINA = 25;
 const FILTROS = [['todos', 'Todos'], ['pendiente', 'Pendientes'], ['con_observaciones', 'Con observaciones'], ['corregido', 'Corregidos'], ['aprobado', 'Aprobados']];
 const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const fecha = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('es-MX') : ''; };
@@ -32,6 +34,8 @@ export default function TabRevision() {
   const [filtro, setFiltro] = useState('todos');
   const [busca, setBusca] = useState('');
   const [abierto, setAbierto] = useState(null); // id
+  const [pagina, setPagina] = useState(1);
+  const tablaRef = useRef(null);
 
   const cargar = () => api.get('/revision/bandeja', { params: operador ? { operador } : {}, timeout: 0 })
     .then((r) => setDatos(r.data)).catch((e) => { setDatos({ expedientes: [], operadores: [] }); avisar.error(e.response?.data?.detail || 'No se pudo cargar la bandeja.'); });
@@ -41,6 +45,8 @@ export default function TabRevision() {
     .filter((x) => filtro === 'todos' || x.revision === filtro)
     .filter((x) => !busca.trim() || norm(`${x.nombre} ${x.credito} ${x.operador_nombre}`).includes(norm(busca.trim()))), [datos, filtro, busca]);
   const cuenta = (k) => (datos?.expedientes || []).filter((x) => k === 'todos' || x.revision === k).length;
+  const paginaVista = Math.min(pagina, Math.max(1, Math.ceil(lista.length / POR_PAGINA)));
+  const filtrar = (k) => { setFiltro(k); setPagina(1); };
 
   // Desde una notificación se abre ese expediente
   const idAbierto = abierto || revisionAbrir;
@@ -70,30 +76,30 @@ export default function TabRevision() {
       <div style={tarjeta}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
           {FILTROS.map(([k, t]) => (
-            <button key={k} type="button" className={`chip-dato chip-filtro-lote ${filtro === k ? 'activo' : ''}`} aria-pressed={filtro === k} onClick={() => setFiltro(k)}
+            <button key={k} type="button" className={`chip-dato chip-filtro-lote ${filtro === k ? 'activo' : ''}`} aria-pressed={filtro === k} onClick={() => filtrar(k)}
               style={{ backgroundColor: theme.subtleBg, borderColor: theme.border, color: theme.textPrimary }}>{t} <b>{datos ? cuenta(k) : ''}</b></button>
           ))}
-          <Selector value={operador} onChange={(e) => setOperador(e.target.value)} aria-label="Operador"
+          <Selector value={operador} onChange={(e) => { setOperador(e.target.value); setPagina(1); }} aria-label="Operador"
             style={{ border: `1px solid ${theme.border}`, borderRadius: 8, backgroundColor: theme.inputBg, color: theme.textPrimary, fontSize: 13, padding: '6px 8px' }}>
             <option value="">Todos los operadores</option>
             {(datos?.operadores || []).map((o) => <option key={o.usuario} value={o.usuario}>{o.nombre}</option>)}
           </Selector>
           <label className="usuarios-buscar" style={{ borderColor: theme.border, backgroundColor: theme.inputBg, marginLeft: 'auto' }}>
             <Search size={15} color={theme.textSecondary} />
-            <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar nombre, crédito u operador…" aria-label="Buscar" style={{ color: theme.textPrimary }} />
+            <input type="search" value={busca} onChange={(e) => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar nombre, crédito u operador…" aria-label="Buscar" style={{ color: theme.textPrimary }} />
             {busca && <button type="button" className="quitar-archivo" onClick={() => setBusca('')} aria-label="Limpiar búsqueda"><X size={13} /></button>}
           </label>
         </div>
         {!datos ? (
           <p style={{ color: theme.textSecondary, display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={16} className="girando" /> Cargando…</p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div ref={tablaRef} style={{ overflowX: 'auto', scrollMarginTop: 80 }}>
             <table className="tabla-tarjetas tabla-revision" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
               <thead><tr style={{ textAlign: 'left', color: theme.textSecondary, fontSize: 12 }}>
                 <th style={{ padding: 10 }}>Acreditado</th><th style={{ padding: 10 }}>Operador</th><th style={{ padding: 10 }}>Crédito</th><th style={{ padding: 10 }}>Fecha</th><th style={{ padding: 10 }}>Alertas del sistema</th><th style={{ padding: 10 }}>Revisión</th><th />
               </tr></thead>
               <tbody>
-                {lista.slice(0, 300).map((x) => (
+                {lista.slice((paginaVista - 1) * POR_PAGINA, paginaVista * POR_PAGINA).map((x) => (
                   <tr key={x.id} style={{ borderTop: `1px solid ${theme.border}` }}>
                     <td className="celda-titulo" style={{ padding: 10, fontWeight: 600, color: theme.textPrimary }}>{x.nombre || '(sin nombre)'}</td>
                     <td data-etiqueta="Operador" style={{ padding: 10, color: theme.textSecondary }}>{x.operador_nombre}</td>
@@ -116,6 +122,7 @@ export default function TabRevision() {
                 {!lista.length && <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: theme.textSecondary }}>No hay expedientes con ese filtro.</td></tr>}
               </tbody>
             </table>
+            <Paginador pagina={paginaVista} total={lista.length} porPagina={POR_PAGINA} onCambio={setPagina} destino={tablaRef} />
           </div>
         )}
       </div>
@@ -347,7 +354,7 @@ function RevisionExpediente({ id, onVolver }) {
           </div>
 
           {d.puede_revisar && (
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="revision-decision" style={{ display: 'flex', gap: 8, '--fondo-decision': theme.cardBg, '--borde-decision': theme.border }}>
               <button type="button" disabled={ocupado} onClick={() => decidir('aprobar')} style={{ flex: 1, border: 'none', borderRadius: 10, padding: 12, fontWeight: 700, fontSize: 14, cursor: 'pointer', backgroundColor: '#15803d', color: '#fff', display: 'inline-flex', gap: 6, alignItems: 'center', justifyContent: 'center' }}><CheckCircle2 size={16} /> Aprobar</button>
               <button type="button" disabled={ocupado || !abiertas} onClick={() => decidir('observaciones')} title={abiertas ? '' : 'Agrega al menos una observación'}
                 style={{ flex: 1.4, border: 'none', borderRadius: 10, padding: 12, fontWeight: 700, fontSize: 14, cursor: abiertas ? 'pointer' : 'not-allowed', backgroundColor: abiertas ? '#b45309' : '#e2e8f0', color: abiertas ? '#fff' : '#64748b', display: 'inline-flex', gap: 6, alignItems: 'center', justifyContent: 'center' }}>

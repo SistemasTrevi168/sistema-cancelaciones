@@ -19,7 +19,15 @@ export default function PanelRevisores({ recargar }) {
     setGuardando(rev.usuario);
     try {
       const r = await api.put('/revision/admin/asignaciones', { revisor: rev.usuario, operadores: lista });
-      setC((x) => ({ ...x, revisores: x.revisores.map((v) => (v.usuario === rev.usuario ? { ...v, operadores: r.data.operadores } : v)) }));
+      setC((x) => ({ ...x, revisores: x.revisores.map((v) => (v.usuario === rev.usuario ? { ...v, operadores: r.data.operadores, todos: r.data.todos } : v)) }));
+    } catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo guardar.'); } finally { setGuardando(''); }
+  };
+  // Todo el sistema: revisa todos los expedientes (también los de usuarios nuevos)
+  const alternarTodos = async (rev) => {
+    setGuardando(rev.usuario);
+    try {
+      const r = await api.put('/revision/admin/asignaciones', rev.todos ? { revisor: rev.usuario, operadores: [] } : { revisor: rev.usuario, todos: true });
+      setC((x) => ({ ...x, revisores: x.revisores.map((v) => (v.usuario === rev.usuario ? { ...v, operadores: r.data.operadores, todos: r.data.todos } : v)) }));
     } catch (e) { avisar.error(e.response?.data?.detail || 'No se pudo guardar.'); } finally { setGuardando(''); }
   };
   const regla = async (g) => {
@@ -34,7 +42,7 @@ export default function PanelRevisores({ recargar }) {
     <div className="panel-revisores" style={tarjeta}>
       <h3 style={{ margin: 0, fontSize: 17, color: theme.textPrimary, display: 'flex', gap: 8, alignItems: 'center' }}><ClipboardCheck size={19} color={theme.accent} /> Revisores</h3>
       <p style={{ margin: '4px 0 14px', fontSize: 13, color: theme.textSecondary }}>
-        Para hacer revisor a alguien, cambia su tipo a «Revisor» en la tabla de arriba. Aquí eliges qué operadores revisa: ve todos sus expedientes (también los nuevos) y solo puede observar, no cambiar.
+        Para hacer revisor a alguien, cambia su tipo a «Revisor» en la tabla de arriba. Aquí eliges qué operadores revisa, o «Todos los expedientes» del sistema. Ve todos sus expedientes (también los nuevos), le llega un aviso cuando hay nuevos y solo puede observar, no cambiar.
       </p>
       {!c ? <p style={{ color: theme.textSecondary, display: 'flex', gap: 8, alignItems: 'center' }}><Loader2 size={16} className="girando" /> Cargando…</p> : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
@@ -44,11 +52,16 @@ export default function PanelRevisores({ recargar }) {
               <div key={rev.usuario} style={{ border: `1px solid ${theme.border}`, borderRadius: 12, padding: 14 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, color: theme.textPrimary }}>
                   <b style={{ fontSize: 14 }}>{rev.nombre}</b>
-                  <span style={{ fontSize: 12, color: theme.textSecondary }}>· revisa a {rev.operadores.length} operador(es)</span>
+                  <span style={{ fontSize: 12, color: theme.textSecondary }}>· {rev.todos ? 'revisa todos los expedientes del sistema' : `revisa a ${rev.operadores.length} operador(es)`}</span>
                   {guardando === rev.usuario && <Loader2 size={14} className="girando" />}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {c.operadores.map((op) => {
+                  <button type="button" aria-pressed={!!rev.todos} disabled={!!guardando} onClick={() => alternarTodos(rev)}
+                    title="Revisa todos los expedientes del sistema, también los de usuarios nuevos"
+                    style={{ borderRadius: 99, padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', border: rev.todos ? '1px solid #7c3aed' : '1px dashed #c4b5fd', backgroundColor: rev.todos ? '#7c3aed' : theme.cardBg, color: rev.todos ? '#fff' : '#7c3aed' }}>
+                    {rev.todos ? '✓' : '+'} Todos los expedientes
+                  </button>
+                  {!rev.todos && c.operadores.map((op) => {
                     const on = rev.operadores.includes(op.usuario);
                     return (
                       <button key={op.usuario} type="button" aria-pressed={on} disabled={!!guardando} onClick={() => alternar(rev, op.usuario)}

@@ -1194,7 +1194,8 @@ chk("revisión: al dueño le llega el aviso", any(n.get("tipo") == "revision" an
 _fh = next(h for h in c_op.get("/api/expedientes", headers=_ho).json() if h["id"] == _idr)
 chk("revisión: Mi Historial del dueño muestra «con observaciones»", (_fh.get("revision") or {}).get("estado") == "con_observaciones" and _fh["revision"]["pendientes"] == 1, _fh.get("revision"))
 chk("revisión: no se regresa con observaciones pendientes", c_op.post(f"/api/revision/{_idr}/regresar", headers=_ho).status_code == 400)
-c_op.post(f"/api/revision/observaciones/{_o['id']}/atender", headers=_ho, json={"respuesta": "Ya la puse"})
+_at = c_op.post(f"/api/revision/observaciones/{_o['id']}/atender", headers=_ho, json={"respuesta": "Ya la puse"})
+chk("revisión: al atender la última observación regresa solo al revisor", _at.json().get("regresado") is True, _at.text[:200])
 _r = c_op.post(f"/api/revision/{_idr}/regresar", headers=_ho)
 chk("revisión: el dueño atiende y lo regresa como «corregido»", _r.status_code == 200 and _r.json()["estado"] == "corregido", _r.text[:200])
 _ns = c_rv.get("/api/notificaciones", headers=_hr).json()
@@ -1207,6 +1208,25 @@ chk("revisión: aprobar cierra las observaciones", _r.json()["estado"] == "aprob
 _dat = _fh["datos_extraidos"]
 c_op.put(f"/api/expedientes/{_idr}/editar", headers=_ho, json={"datos": dict(_dat, monto_credito="$160,000.00")})
 chk("revisión: si editan uno aprobado, vuelve a pendiente", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["estado"] == "pendiente")
+_ns = c_rv.get("/api/notificaciones", headers=_hr).json()
+_ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns
+chk("revisión: al revisor le llegó el aviso de que le asignaron un operador", any((n.get("datos") or {}).get("accion") == "asignado" for n in _ns), str(_ns)[:300])
+_r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "nv", "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": "1577000111", "nombre_acreditado": "NUEVO PARA REVISAR"}}]})
+_r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "nv2", "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": "1577000112", "nombre_acreditado": "OTRO PARA REVISAR"}}]})
+_ns = c_rv.get("/api/notificaciones", headers=_hr).json()
+_ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns
+_nv = [n for n in _ns if (n.get("datos") or {}).get("accion") == "nuevos"]
+chk("revisión: le llega un aviso de expedientes nuevos (y se juntan)", len(_nv) == 1 and len(_nv[0]["datos"]["ids"]) >= 2, str(_nv)[:300])
+# Asignarle todo el sistema
+_r = c_cm.put("/api/revision/admin/asignaciones", headers=_hc, json={"revisor": _rv, "todos": True})
+chk("revisión: el admin le asigna todos los expedientes", _r.status_code == 200 and _r.json()["todos"] is True, _r.text[:200])
+_cfg = next(x for x in c_cm.get("/api/revision/admin/config", headers=_hc).json()["revisores"] if x["usuario"] == _rv)
+chk("revisión: la configuración dice «todos»", _cfg["todos"] is True)
+_r = c_cm.post("/api/expedientes/guardar", headers=_hc, json={"expedientes": [{"ref": "adm", "plantilla": "CDMX_AP_H_SOLTERO", "datos": {"numero_credito": "1577000999", "nombre_acreditado": "DEL ADMIN"}}]})
+_ida = _r.json()["resultados"][0]["expediente_id"]
+chk("revisión: con «todos» ve también los de otros usuarios", _ida in {x["id"] for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]})
+c_cm.put("/api/revision/admin/asignaciones", headers=_hc, json={"revisor": _rv, "operadores": [_opr]})
+chk("revisión: al quitar «todos» ya no los ve", _ida not in {x["id"] for x in c_rv.get("/api/revision/bandeja", headers=_hr).json()["expedientes"]})
 _hv = c_rv.get("/api/revision/historial", headers=_hr).json()["expedientes"]
 _fv = next((x for x in _hv if x["id"] == _idr), None)
 chk("revisión: el historial del revisor tiene lo que ya revisó", _fv is not None and _fv["observaciones_enviadas"] == 1 and _fv["revisado_en"], str(_hv)[:300])

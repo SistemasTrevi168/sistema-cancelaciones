@@ -69,10 +69,14 @@ def filtro_compartidos_con(db: Session, username: str):
     return or_(*condiciones) if condiciones else None
 
 
+TODOS = "*"  # Asignación de revisor a todo el sistema
+
+
 def revisa_a(db: Session, revisor: str, operador: str) -> bool:
     """¿Ese revisor tiene asignado a ese operador? (Revisión)"""
     A = models.AsignacionRevisor
-    return db.query(A.id).filter(A.revisor == revisor, A.operador == operador).first() is not None
+    # «*» = revisa TODOS los expedientes del sistema
+    return db.query(A.id).filter(A.revisor == revisor, A.operador.in_([operador, TODOS])).first() is not None
 
 
 def tiene_acceso(db: Session, expediente, usuario: dict, solo_lectura: bool = False) -> bool:

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import or_
+from sqlalchemy import event, or_, true
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -94,6 +94,9 @@ def _filtro_del_revisor(db: Session, revisor: str):
                 ids.append(uuid.UUID(str(c.expediente_id)))
             except ValueError:
                 pass
+    if compartir.TODOS in operadores:
+        # Revisa todo el sistema: todos los expedientes (menos los de otros revisores, que no hacen expedientes)
+        return true(), [o for o in operadores if o != compartir.TODOS], duenos_todos
     condiciones = []
     if operadores or duenos_todos:
         condiciones.append(E.usuario_propietario.in_(set(operadores) | duenos_todos))
@@ -470,8 +473,15 @@ def atender(observacion_id: str, payload: Dict[str, Any] = Body(default={}), db:
         raise HTTPException(status_code=404, detail="Observación no encontrada")
     o.estado, o.respuesta = "atendida", str(payload.get("respuesta") or "").strip()[:1000]
     o.atendida_por, o.atendida_en = usuario["username"], _ahora()
+    db.flush()
+    # Con la última atendida, el expediente regresa solo al revisor como «Corregido» (le llega el aviso)
+    regresado = False
+    r = _revision(db, exp.id)
+    if r and r.estado == "con_observaciones" and not any(x.estado == "pendiente" and x.enviada for x in _observaciones(db, exp.id)):
+        _marcar_corregido(db, exp, usuario)
+        regresado = True
     db.commit()
-    return {"observacion": _obs_json(o, _nombres(db))}
+    return {"observacion": _obs_json(o, _nombres(db)), "regresado": regresado}
 
 
 @router.post("/{expediente_id}/regresar")
@@ -483,15 +493,25 @@ def regresar(expediente_id: str, db: Session = Depends(get_db), usuario: dict = 
     obs = _observaciones(db, exp.id)
     if any(o.estado == "pendiente" and o.enviada for o in obs):
         raise HTTPException(status_code=400, detail="Todavía hay observaciones sin atender.")
+    actual = _revision(db, exp.id)
+    if actual and actual.estado == "corregido":
+        return {"estado": "corregido"}  # ya regresó solo al atender la última observación
+    r = _marcar_corregido(db, exp, usuario)
+    db.commit()
+    return {"estado": r.estado}
+
+
+def _marcar_corregido(db: Session, exp, usuario: dict):
+    """El expediente regresa al revisor como «Corregido» y se le avisa."""
+    obs = _observaciones(db, exp.id)
     r = _revision(db, exp.id, crear=True)
     r.estado = "corregido"
     nombres = _nombres(db)
     yo = nombres.get(usuario["username"], usuario["username"])
     acreditado = (exp.datos_extraidos or {}).get("nombre_acreditado") or "el expediente"
     for rev in {o.revisor for o in obs if o.estado == "atendida"} or ({r.revisor} if r.revisor else set()):
-        _notificar(db, rev, usuario["username"], f"{yo} corrigió un expediente", f"{acreditado}: listo para revisarlo de nuevo.", exp, "corregido")
-    db.commit()
-    return {"estado": r.estado}
+        _notificar(db, rev, usuario["username"], f"{yo} corrigió un expediente", f"{acreditado}: listo para revisarlo de nuevo (márcalo como aprobado si ya quedó).", exp, "corregido")
+    return r
 
 
 @router.post("/observaciones/{observacion_id}/{accion}")
@@ -536,7 +556,9 @@ def config(db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
     asign: Dict[str, List[str]] = {}
     for a in db.query(A).all():
         asign.setdefault(a.revisor, []).append(a.operador)
-    revisores = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username, "operadores": sorted(asign.get(u.username, []))}
+    revisores = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username,
+                  "operadores": sorted(o for o in asign.get(u.username, []) if o != compartir.TODOS),
+                  "todos": compartir.TODOS in asign.get(u.username, [])}
                  for u in usuarios if compartir.rol_de(u) == "revisor"]
     operadores = [{"usuario": u.username, "nombre": u.nombre_mostrar or u.username, "admin": bool(u.es_admin)}
                   for u in usuarios if compartir.rol_de(u) != "revisor"]
@@ -552,15 +574,32 @@ def asignar(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), 
     u = db.query(models.Usuario).filter(models.Usuario.username == revisor).first()
     if not u or compartir.rol_de(u) != "revisor":
         raise HTTPException(status_code=400, detail="Ese usuario no es revisor.")
-    validos = {x.username for x in db.query(models.Usuario).all()}
-    nuevos = sorted({str(o) for o in (payload.get("operadores") or []) if str(o) in validos and str(o) != revisor})
+    usuarios = db.query(models.Usuario).all()
+    validos = {x.username for x in usuarios}
+    nombres = {x.username: (x.nombre_mostrar or x.username) for x in usuarios}
+    # payload.todos=True: revisa todos los expedientes del sistema (también los de operadores nuevos)
+    if payload.get("todos"):
+        nuevos = [compartir.TODOS]
+    else:
+        nuevos = sorted({str(o) for o in (payload.get("operadores") or []) if str(o) in validos and str(o) != revisor})
     A = models.AsignacionRevisor
+    antes = set(operadores_de(db, revisor))
     db.query(A).filter(A.revisor == revisor).delete(synchronize_session=False)
     for o in nuevos:
         db.add(A(revisor=revisor, operador=o, creado_por=admin["username"]))
+    # Aviso al revisor de lo que le asignaron
+    agregados = [o for o in nuevos if o not in antes]
+    if compartir.TODOS in agregados:
+        notificaciones.notificar(db, revisor, "revision", "Ahora revisas todos los expedientes del sistema",
+                                 f"{nombres.get(admin['username'], admin['username'])} te asignó todos los expedientes para revisar.",
+                                 {"accion": "asignado", "todos": True})
+    elif agregados:
+        lista = ", ".join(nombres.get(o, o) for o in agregados)
+        notificaciones.notificar(db, revisor, "revision", f"Te asignaron {len(agregados)} operador(es) para revisar",
+                                 f"Ya puedes revisar los expedientes de {lista}.", {"accion": "asignado", "operadores": agregados})
     db.commit()
     kpis.registrar(admin["username"], "asignar_revisor", None, None, revisor=revisor, operadores=nuevos)
-    return {"revisor": revisor, "operadores": nuevos}
+    return {"revisor": revisor, "operadores": [o for o in nuevos if o != compartir.TODOS], "todos": compartir.TODOS in nuevos}
 
 
 @router.put("/admin/reglas")
@@ -579,3 +618,64 @@ def guardar_reglas(payload: Dict[str, Any] = Body(...), db: Session = Depends(ge
     flag_modified(a, "valor")
     db.commit()
     return {"reglas": actuales}
+
+
+# ---------------------------------------------------------------------------------------------
+# Aviso a los revisores cuando llegan expedientes nuevos de sus operadores
+# (se junta lo de cada guardado; si ya tiene un aviso sin leer de ese operador, se le suma)
+# ---------------------------------------------------------------------------------------------
+@event.listens_for(Session, "after_flush")
+def _anotar_nuevos(session, _contexto):
+    for obj in session.new:
+        if isinstance(obj, models.Expediente) and obj.usuario_propietario:
+            session.info.setdefault("expedientes_nuevos", []).append((obj.usuario_propietario, str(obj.id)))
+
+
+@event.listens_for(Session, "after_rollback")
+def _olvidar_nuevos(session):
+    session.info.pop("expedientes_nuevos", None)
+
+
+@event.listens_for(Session, "after_commit")
+def _avisar_nuevos(session):
+    nuevos = session.info.pop("expedientes_nuevos", None)
+    if not nuevos:
+        return
+    try:
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            avisar_expedientes_nuevos(db, nuevos)
+            db.commit()
+        finally:
+            db.close()
+    except Exception as e:  # un aviso nunca debe romper el guardado
+        print(f"Aviso a revisores: {e}")
+
+
+def avisar_expedientes_nuevos(db: Session, nuevos: List[tuple]):
+    por_dueno: Dict[str, List[str]] = {}
+    for dueno, eid in nuevos:
+        por_dueno.setdefault(dueno, []).append(eid)
+    A, N = models.AsignacionRevisor, models.Notificacion
+    asign = db.query(A).filter(A.operador.in_(list(por_dueno) + [compartir.TODOS])).all()
+    if not asign:
+        return
+    nombres = _nombres(db)
+    for dueno, ids in por_dueno.items():
+        revisores = {a.revisor for a in asign if a.operador in (dueno, compartir.TODOS) and a.revisor != dueno}
+        for rev in revisores:
+            previo = (db.query(N).filter(N.username == rev, N.tipo == "revision", N.leida_en.is_(None), N.archivada_en.is_(None))
+                      .order_by(N.creada_en.desc()).limit(20).all())
+            previo = next((n for n in previo if (n.datos or {}).get("accion") == "nuevos" and (n.datos or {}).get("operador") == dueno), None)
+            if previo is not None:
+                todos_ids = list(dict.fromkeys(list((previo.datos or {}).get("ids") or []) + ids))[-200:]
+                previo.datos = {**(previo.datos or {}), "ids": todos_ids, "expediente_id": todos_ids[0] if len(todos_ids) == 1 else None}
+                previo.titulo = f"{nombres.get(dueno, dueno)}: {len(todos_ids)} expediente(s) nuevo(s) por revisar"
+                flag_modified(previo, "datos")
+                import tiempo_real
+                tiempo_real.avisar_al_guardar(db, rev)
+            else:
+                notificaciones.notificar(db, rev, "revision", f"{nombres.get(dueno, dueno)}: {len(ids)} expediente(s) nuevo(s) por revisar",
+                                         "Ya están en tu Bandeja de revisión.",
+                                         {"accion": "nuevos", "operador": dueno, "ids": ids, "expediente_id": ids[0] if len(ids) == 1 else None})

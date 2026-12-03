@@ -61,7 +61,8 @@ def armar_zip(db: Session) -> bytes:
                                ("subrayados", models.Subrayado),
                                ("words_subidos", models.WordSubido),
                                ("asignaciones_revisor", models.AsignacionRevisor), ("revisiones", models.RevisionExpediente),
-                               ("observaciones_revision", models.ObservacionRevision), ("ajustes_sistema", models.AjusteSistema)]:
+                               ("observaciones_revision", models.ObservacionRevision), ("ajustes_sistema", models.AjusteSistema),
+                               ("eventos_revision", models.EventoRevision)]:
             filas = _tabla(db, modelo)
             resumen["tablas"][nombre] = len(filas)
             z.writestr(f"base/{nombre}.json", json.dumps(filas, ensure_ascii=False, indent=1, default=str))

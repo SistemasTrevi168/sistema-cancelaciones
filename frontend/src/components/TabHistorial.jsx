@@ -16,6 +16,7 @@ import { textoObservaciones } from '../ui/observaciones';
 import { ESTADOS, colorEstado } from '../estadosExpediente';
 import usePresencia from '../ui/usarPresencia';
 import Selector from './Selector';
+import TabRevisionesDueno from './TabRevisionesDueno';
 import useCelular from '../usarCelular';
 
 const PERIODOS = [['all', 'Todo'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['anio', 'Este año'], ['elegir', 'Elegir fecha…']];
@@ -132,6 +133,7 @@ export default function TabHistorial() {
   };
   // «Compartidos conmigo»: la misma lista, con los expedientes que otras personas me compartieron
   const enCompartidos = activeTab === 'compartidos';
+  const [vistaHistorial, setVistaHistorial] = useState('expedientes');
   const nombresDe = (lista) => (lista || []).map((g) => g.nombre || g.usuario).join(', ');
   // Expedientes hechos con una versión anterior de su plantilla (p. ej. en letra 7): se pueden pasar a la actual
   const [actualizando, setActualizando] = useState(null); // {hechos, total}
@@ -184,8 +186,37 @@ export default function TabHistorial() {
     if (await cambiarEstado(marcadosIds, estado)) quitarMarcas();
   };
 
+  // Pestañas de Mi Historial: los expedientes y sus revisiones (quién revisó, cuándo y qué hizo)
+  const conRevisiones = !enCompartidos && puedeServidor('revision');
+  const barraVistas = conRevisiones ? (
+    <div className="historial-vistas" role="tablist" aria-label="Mi Historial" style={{ borderColor: theme.border, backgroundColor: theme.subtleBg }}>
+      {[['expedientes', 'Expedientes'], ['revisiones', 'Revisiones']].map(([k, t]) => (
+        <button key={k} type="button" role="tab" aria-selected={vistaHistorial === k} onClick={() => setVistaHistorial(k)}
+          style={vistaHistorial === k ? { backgroundColor: theme.cardBg, color: theme.textPrimary, boxShadow: '0 1px 3px rgba(15,23,42,.12)' } : { color: theme.textSecondary }}>{t}</button>
+      ))}
+    </div>
+  ) : null;
+  if (conRevisiones && vistaHistorial === 'revisiones') {
+    return (
+      <TabRevisionesDueno deTodos={esAdmin && historialDeTodos} barra={(
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+          {barraVistas}
+          {esAdmin && (
+            <div className="historial-de-quien" role="group" aria-label="De quién son los expedientes" style={{ borderColor: theme.border, backgroundColor: theme.subtleBg }}>
+              <button type="button" className={!historialDeTodos ? 'activo' : ''} aria-pressed={!historialDeTodos} onClick={() => setHistorialDeTodos(false)}
+                style={!historialDeTodos ? { backgroundColor: theme.accent, color: '#fff' } : { color: theme.textPrimary }}>Míos</button>
+              <button type="button" className={historialDeTodos ? 'activo' : ''} aria-pressed={historialDeTodos} onClick={() => setHistorialDeTodos(true)}
+                style={historialDeTodos ? { backgroundColor: theme.accent, color: '#fff' } : { color: theme.textPrimary }}>De todos</button>
+            </div>
+          )}
+        </div>
+      )} />
+    );
+  }
+
   return (
 <div style={{ backgroundColor: theme.cardBg, padding: '24px', borderRadius: '16px', border: `1px solid ${theme.border}` }}>
+              {barraVistas && <div style={{ marginBottom: 16 }}>{barraVistas}</div>}
               <div className="historial-cabecera" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
                 <h2 style={{ fontSize: '18px', fontWeight: '700', margin: 0, color: theme.textPrimary, display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {enCompartidos

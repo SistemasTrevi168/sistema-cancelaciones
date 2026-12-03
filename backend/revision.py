@@ -319,6 +319,74 @@ def historial(db: Session = Depends(get_db), usuario: dict = Depends(require_use
     return {"expedientes": filas}
 
 
+ACCIONES = {
+    "observaciones": "Envió observaciones", "aprobado": "Aprobó el expediente", "cerrada": "Confirmó y cerró una observación",
+    "reabierta": "Reabrió una observación", "editada": "Cambió una observación", "eliminada": "Eliminó una observación",
+    "atendida": "Marcó una observación como atendida", "corregido": "Regresó el expediente corregido",
+}
+
+
+def _eventos_anteriores(db: Session, exps: Dict[str, Any], con_eventos: set) -> List[Dict[str, Any]]:
+    """Para expedientes revisados antes de que existiera el registro: lo que se sabe por sus observaciones."""
+    salida = []
+    ids = [i for i in exps if i not in con_eventos]
+    if not ids:
+        return salida
+    O, R = models.ObservacionRevision, models.RevisionExpediente
+    for o in db.query(O).filter(O.expediente_id.in_(ids), O.enviada.is_(True)).all():
+        base = {"expediente_id": o.expediente_id, "campo": o.campo or "", "texto": o.texto}
+        salida.append({**base, "actor": o.revisor, "accion": "observaciones", "en": o.creada_en, "detalle": {"observaciones": [{"campo": o.campo or "", "texto": o.texto}]}})
+        if o.atendida_en:
+            salida.append({**base, "actor": o.atendida_por or exps[o.expediente_id].usuario_propietario, "accion": "atendida", "en": o.atendida_en,
+                           "detalle": {"campo": o.campo or "", "texto": o.texto, "respuesta": o.respuesta or ""}})
+        if o.cerrada_en:
+            salida.append({**base, "actor": o.revisor, "accion": "cerrada", "en": o.cerrada_en, "detalle": {"campo": o.campo or "", "texto": o.texto}})
+    for r in db.query(R).filter(R.expediente_id.in_(ids), R.estado == "aprobado").all():
+        salida.append({"expediente_id": r.expediente_id, "actor": r.revisor or "", "accion": "aprobado", "en": r.actualizado_en, "detalle": {}})
+    return salida
+
+
+@router.get("/mis-revisiones")
+def mis_revisiones(todos: int = 0, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
+    """Para el dueño (operador o administrador): todo lo que pasó en la revisión de sus expedientes, quién y cuándo.
+    todos=1 (solo administradores): de todos los expedientes."""
+    E, V = models.Expediente, models.EventoRevision
+    q = db.query(E)
+    if not (todos and compartir.es_admin(usuario)):
+        q = q.filter(E.usuario_propietario == usuario["username"])
+    revisados = {r.expediente_id for r in db.query(models.RevisionExpediente.expediente_id).all()} | \
+                {o.expediente_id for o in db.query(models.ObservacionRevision.expediente_id).filter(models.ObservacionRevision.enviada.is_(True)).all()} | \
+                {v.expediente_id for v in db.query(V.expediente_id).all()}
+    uids = []
+    for i in revisados:
+        try:
+            uids.append(uuid.UUID(str(i)))
+        except ValueError:
+            pass
+    exps = {str(e.id): e for e in (q.filter(E.id.in_(uids)).all() if uids else [])}
+    if not exps:
+        return {"eventos": [], "resumen": {}}
+    filas = [{"expediente_id": v.expediente_id, "actor": v.actor, "accion": v.accion, "en": v.creado_en, "detalle": v.detalle or {}}
+             for v in db.query(V).filter(V.expediente_id.in_(list(exps))).all()]
+    filas += _eventos_anteriores(db, exps, {f["expediente_id"] for f in filas})
+    nombres = _nombres(db)
+    resumen = resumen_por_expediente(db, list(exps))
+    salida = []
+    for f in filas:
+        e = exps[f["expediente_id"]]
+        d = e.datos_extraidos or {}
+        salida.append({
+            "expediente_id": f["expediente_id"], "nombre": d.get("nombre_acreditado") or "", "credito": e.numero_credito,
+            "dueno": e.usuario_propietario, "dueno_nombre": nombres.get(e.usuario_propietario, e.usuario_propietario),
+            "actor": f["actor"], "actor_nombre": nombres.get(f["actor"], f["actor"]), "es_revisor": f["accion"] not in ("atendida", "corregido"),
+            "accion": f["accion"], "accion_texto": ACCIONES.get(f["accion"], f["accion"]), "detalle": f["detalle"],
+            "en": f["en"].isoformat() if f["en"] else None,
+            "estado_actual": resumen.get(f["expediente_id"], {}).get("estado", "pendiente"),
+        })
+    salida.sort(key=lambda x: x["en"] or "", reverse=True)
+    return {"eventos": salida[:3000]}
+
+
 @router.get("/{expediente_id}")
 def detalle(expediente_id: str, db: Session = Depends(get_db), usuario: dict = Depends(require_user)):
     """Todo lo de la revisión de un expediente (para el revisor, y para el dueño sus observaciones)."""
@@ -415,6 +483,8 @@ def borrar_observacion(observacion_id: str, db: Session = Depends(get_db), usuar
     if not o:
         raise HTTPException(status_code=404, detail="Observación no encontrada")
     exp = _para_revisar(db, o.expediente_id, usuario)
+    if o.enviada:
+        _evento(db, exp, usuario["username"], "eliminada", campo=o.campo or "", texto=o.texto)
     db.delete(o)
     db.flush()
     # Sin observaciones enviadas, el expediente vuelve a «Pendiente»; si las que quedan ya están atendidas, a «Corregido»
@@ -442,6 +512,8 @@ def editar_observacion(observacion_id: str, payload: Dict[str, Any] = Body(...),
     texto = str(payload.get("texto") if payload.get("texto") is not None else o.texto).strip()
     if not texto:
         raise HTTPException(status_code=400, detail="Escribe la observación.")
+    if o.enviada and texto != o.texto:
+        _evento(db, exp, usuario["username"], "editada", campo=o.campo or "", antes=o.texto, texto=texto[:2000])
     o.texto = texto[:2000]
     if "campo" in payload:
         o.campo = str(payload.get("campo") or "")[:80]
@@ -452,6 +524,11 @@ def editar_observacion(observacion_id: str, payload: Dict[str, Any] = Body(...),
                    f"{acreditado}: {o.texto[:140]}", exp, "editada")
     db.commit()
     return {"observacion": _obs_json(o, _nombres(db))}
+
+
+def _evento(db: Session, exp, actor: str, accion: str, **detalle):
+    """Queda registrado en el historial de revisiones del dueño (pestaña «Revisiones» de Mi Historial)."""
+    db.add(models.EventoRevision(expediente_id=str(exp.id), propietario=exp.usuario_propietario, actor=actor, accion=accion, detalle=detalle or {}))
 
 
 def _notificar(db: Session, para: str, de: str, titulo: str, mensaje: str, exp, accion: str):
@@ -474,6 +551,7 @@ def decidir(expediente_id: str, payload: Dict[str, Any] = Body(...), db: Session
             if o.estado != "cerrada":
                 o.estado, o.cerrada_en = "cerrada", _ahora()
         r.estado, r.revisor = "aprobado", usuario["username"]
+        _evento(db, exp, usuario["username"], "aprobado")
         _notificar(db, exp.usuario_propietario, usuario["username"], f"{yo} aprobó un expediente", acreditado, exp, "aprobado")
     elif decision == "observaciones":
         nuevas = [o for o in obs if o.estado == "pendiente" and not o.enviada]
@@ -484,6 +562,8 @@ def decidir(expediente_id: str, payload: Dict[str, Any] = Body(...), db: Session
             o.enviada = True
         r.estado, r.revisor = "con_observaciones", usuario["username"]
         n = len(nuevas) or len(abiertas)
+        _evento(db, exp, usuario["username"], "observaciones",
+                observaciones=[{"campo": o.campo or "", "texto": o.texto} for o in (nuevas or abiertas)])
         _notificar(db, exp.usuario_propietario, usuario["username"], f"{yo} te envió {n} observación(es)",
                    f"{acreditado}: corrige y marca cada observación como atendida.", exp, "observaciones")
     else:
@@ -505,6 +585,7 @@ def atender(observacion_id: str, payload: Dict[str, Any] = Body(default={}), db:
         raise HTTPException(status_code=404, detail="Observación no encontrada")
     o.estado, o.respuesta = "atendida", str(payload.get("respuesta") or "").strip()[:1000]
     o.atendida_por, o.atendida_en = usuario["username"], _ahora()
+    _evento(db, exp, usuario["username"], "atendida", campo=o.campo or "", texto=o.texto, respuesta=o.respuesta or "")
     db.flush()
     # Con la última atendida, el expediente regresa solo al revisor como «Corregido» (le llega el aviso)
     regresado = False
@@ -538,6 +619,7 @@ def _marcar_corregido(db: Session, exp, usuario: dict):
     obs = _observaciones(db, exp.id)
     r = _revision(db, exp.id, crear=True)
     r.estado = "corregido"
+    _evento(db, exp, usuario["username"], "corregido")
     nombres = _nombres(db)
     yo = nombres.get(usuario["username"], usuario["username"])
     acreditado = (exp.datos_extraidos or {}).get("nombre_acreditado") or "el expediente"
@@ -556,6 +638,7 @@ def cerrar_o_reabrir(observacion_id: str, accion: str, db: Session = Depends(get
         raise HTTPException(status_code=404, detail="Observación no encontrada")
     exp = _para_revisar(db, o.expediente_id, usuario)
     r = _revision(db, exp.id, crear=True)
+    _evento(db, exp, usuario["username"], "cerrada" if accion == "cerrar" else "reabierta", campo=o.campo or "", texto=o.texto)
     if accion == "cerrar":
         o.estado, o.cerrada_en = "cerrada", _ahora()
     else:

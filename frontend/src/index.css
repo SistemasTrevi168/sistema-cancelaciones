@@ -4156,3 +4156,7 @@ button.chip-plantilla-cambio:hover:not(:disabled) { filter: brightness(.96); }
 /* En celular/tablet el recuadro va dentro de la pantalla de edición (arriba de los datos), no flotando */
 .panel-obs-edicion.en-linea { position: static; width: auto; margin: 10px 12px 0; box-shadow: none; max-height: none; }
 .panel-obs-edicion.en-linea .panel-obs-edicion-cuerpo { max-height: 55vh; }
+
+/* Mi Historial: pestañas Expedientes / Revisiones */
+.historial-vistas { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid; border-radius: 12px; }
+.historial-vistas button { border: none; background: transparent; border-radius: 9px; padding: 7px 16px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }

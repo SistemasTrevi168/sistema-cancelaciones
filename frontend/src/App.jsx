@@ -16,7 +16,7 @@ import { CAMPOS_DEL_ACTO, CAMPOS_TRABAJADOR_DOS, GRUPOS_CAMPOS, esPlantillaCoac,
 const CAMPOS_PRINCIPALES = new Set([...GRUPOS_CAMPOS.flatMap((g) => g.campos), ...CAMPOS_TRABAJADOR_DOS]);
 import { sugerenciaActual } from './sugerenciaPlantilla';
 import { generoDeNombre } from './ui/generoNombre';
-import { nombrePlantilla } from './plantillasCatalogo';
+import { nombrePlantilla, PLANTILLA_POR_DEFECTO } from './plantillasCatalogo';
 import { conConversiones } from './ui/conversiones';
 import { camposFaltantes, etiquetaCampo, mensajeFaltantes, normalizarPlantilla, revisarIncidencia } from './datosFaltantes';
 import Sidebar from './components/Sidebar';
@@ -92,8 +92,8 @@ export default function App() {
   // ESTADO PARA EL MENÚ DESPLEGABLE DE EXPORTACIÓN
   const [showExportMenu, setShowExportMenu] = React.useState(false);
 
-  // Estado para la plantilla seleccionada (por defecto la primera de CDMX)
-const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLTERO');
+  // Estado para la plantilla seleccionada (por defecto la primera del Estado de México)
+const [selectedPlantilla, setSelectedPlantilla] = React.useState(PLANTILLA_POR_DEFECTO);
 
   // FUNCIÓN MULTI-FORMATO DE EXPORTACIÓN
   // Monto con formato de pesos ($250,000.00); si no es número se deja como viene
@@ -437,7 +437,7 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
       };
     }
     if (vistaPrevia.origen === 'manual') {
-      return { datos: formData, plantilla: selectedPlantilla || 'CDMX_AP_H_SOLTERO', titulo: formData.nombre_acreditado || 'Captura manual' };
+      return { datos: formData, plantilla: selectedPlantilla || PLANTILLA_POR_DEFECTO, titulo: formData.nombre_acreditado || 'Captura manual' };
     }
     return { datos: vistaPrevia.datos, plantilla: vistaPrevia.plantilla, titulo: vistaPrevia.titulo };
   })();
@@ -725,7 +725,7 @@ const [selectedPlantilla, setSelectedPlantilla] = React.useState('CDMX_AP_H_SOLT
       turnoPdfs.current += 1; setCargandoPdfs(false);
       setNuevoUsuario({ username: '', password: '', role: 'operador', es_admin: false });
       setProgressSingle(0); setProgressBatch(0); setLoading(false); setBatchLoading(false);
-      setSelectedPlantilla('CDMX_AP_H_SOLTERO');
+      setSelectedPlantilla(PLANTILLA_POR_DEFECTO);
       setFormData((f) => Object.fromEntries(Object.keys(f).map((k) => [k, ''])));
       setExpedientes([]); setPlantillasFilas({}); setPaginaActual(1);
       setSearchQuery(''); setFiltroEstado('todos');

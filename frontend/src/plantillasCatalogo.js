@@ -57,3 +57,6 @@ export function nombrePlantilla(valor) {
   }
   return clave || 'Sin plantilla';
 }
+
+// Plantilla con la que empiezan Caso Individual, Carga Masiva y Captura Manual: la primera del Estado de México
+export const PLANTILLA_POR_DEFECTO = 'EDOMEX_AP_H_SOLTERO';

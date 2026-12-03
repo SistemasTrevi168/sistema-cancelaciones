@@ -6,7 +6,7 @@ import { API_BASE, encabezadosSesion } from '../api';
 import { useApp } from '../AppContext';
 import { avisar, confirmar } from '../ui/notificaciones';
 import { CAMPOS_BASE, esDatoVacio } from '../datosFaltantes';
-import { nombrePlantilla } from '../plantillasCatalogo';
+import { nombrePlantilla, PLANTILLA_POR_DEFECTO } from '../plantillasCatalogo';
 import { esPlantillaCoac } from '../camposExpediente';
 import IconoArchivo from './IconoArchivo';
 import OpcionesPlantilla from './OpcionesPlantilla';
@@ -107,7 +107,7 @@ export default function TabManual() {
   const [generado, setGenerado] = useState(null); // último expediente generado
   const [convirtiendo, setConvirtiendo] = useState({});
 
-  const plantilla = selectedPlantilla || 'CDMX_AP_H_SOLTERO';
+  const plantilla = selectedPlantilla || PLANTILLA_POR_DEFECTO;
   // La vista previa vive dentro de esta pantalla y se actualiza mientras se escribe
   useEffect(() => {
     abrirVistaPrevia({ origen: 'manual', embebido: true });

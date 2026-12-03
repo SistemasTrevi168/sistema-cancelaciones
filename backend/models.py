@@ -291,3 +291,16 @@ class CotejoPdf(Base):
     firma = Column(String, nullable=False)
     resultado = Column(JSON, nullable=False, default=dict)
     actualizado_en = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class EventoRevision(Base):
+    """Lo que pasó en la revisión de un expediente (quién, qué y cuándo): para la pestaña «Revisiones» de Mi Historial."""
+    __tablename__ = "eventos_revision"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    expediente_id = Column(String, index=True, nullable=False)
+    propietario = Column(String, index=True, nullable=True)     # dueño del expediente en ese momento
+    actor = Column(String, nullable=False)                      # quién lo hizo (revisor o dueño)
+    accion = Column(String, nullable=False)                     # observaciones / aprobado / cerrada / reabierta / editada / eliminada / atendida / corregido
+    detalle = Column(JSON, nullable=True)                       # {textos: [...], campo, respuesta, ...}
+    creado_en = Column(DateTime(timezone=True), server_default=func.now(), index=True)

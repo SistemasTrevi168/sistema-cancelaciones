@@ -2577,6 +2577,7 @@ def eliminar_usuario(
             db.query(models.Comentario).filter(models.Comentario.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.WordSubido).filter(models.WordSubido.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.ObservacionRevision).filter(models.ObservacionRevision.expediente_id.in_(ids)).delete(synchronize_session=False)
+            db.query(models.EventoRevision).filter(models.EventoRevision.expediente_id.in_(ids)).delete(synchronize_session=False)
             db.query(models.RevisionExpediente).filter(models.RevisionExpediente.expediente_id.in_(ids)).delete(synchronize_session=False)
             for e in expedientes:
                 for ruta in (e.ruta_word_generado,):

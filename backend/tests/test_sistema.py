@@ -1215,6 +1215,11 @@ chk("revisión: aprobar cierra las observaciones", _r.json()["estado"] == "aprob
 _dat = _fh["datos_extraidos"]
 c_op.put(f"/api/expedientes/{_idr}/editar", headers=_ho, json={"datos": dict(_dat, monto_credito="$160,000.00")})
 chk("revisión: si editan uno aprobado, vuelve a pendiente", c_op.get(f"/api/revision/{_idr}", headers=_ho).json()["estado"] == "pendiente")
+_mr = c_op.get("/api/revision/mis-revisiones", headers=_ho).json()["eventos"]
+_acc = [e["accion"] for e in _mr if e["expediente_id"] == _idr]
+chk("mis revisiones: el dueño ve quién y qué hizo", {"observaciones", "atendida", "corregido", "aprobado"} <= set(_acc)
+    and any(e["actor_nombre"] and e["accion"] == "aprobado" for e in _mr), _acc)
+chk("mis revisiones: un revisor no ve las de otros dueños", c_rv.get("/api/revision/mis-revisiones", headers=_hr).json()["eventos"] == [])
 _ns = c_rv.get("/api/notificaciones", headers=_hr).json()
 _ns = _ns.get("notificaciones", _ns) if isinstance(_ns, dict) else _ns
 chk("revisión: al revisor le llegó el aviso de que le asignaron un operador", any((n.get("datos") or {}).get("accion") == "asignado" for n in _ns), str(_ns)[:300])

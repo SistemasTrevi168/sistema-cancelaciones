@@ -2142,7 +2142,9 @@ const handleExcelSubmit = async (e) => {
       setFaseElegidaEstado(lista.some((f) => f.id === guardada) ? guardada : '');
     }).catch(() => {});
   }, [isAuthenticated, funcionesServidor, claveFase]);
-  useEffect(() => { cargarFases(); }, [cargarFases]);
+  // Se vuelve a pedir al entrar a una pantalla de generar (por si un administrador creó fases mientras tanto)
+  const enGenerar = ['single', 'batch', 'manual', 'excel'].includes(activeTab);
+  useEffect(() => { cargarFases(); }, [cargarFases, enGenerar]);
   const setFaseElegida = (id) => {
     setFaseElegidaEstado(id || '');
     try { localStorage.setItem(claveFase, id || ''); } catch { /* sin almacenamiento */ }

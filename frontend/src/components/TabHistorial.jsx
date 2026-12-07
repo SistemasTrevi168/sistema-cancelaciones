@@ -176,6 +176,38 @@ export default function TabHistorial() {
       setActualizando(null);
     }
   };
+  // Administrador: volver a generar el Word con lo más reciente (plantilla actual y criterios nuevos de redacción)
+  const conCriteriosViejos = esAdmin && !enCompartidos ? (filteredHistorial || []).filter((h) => h.criterios_viejos && !h.word_subido) : [];
+  const actualizarCriterios = async (lista) => {
+    const conSubido = lista.filter((h) => h.word_subido).length;
+    const ids = lista.filter((h) => !h.word_subido).map((h) => idDe(h));
+    if (!ids.length) { avisar.aviso('Los marcados tienen un Word subido a mano: esos no se actualizan.'); return; }
+    if (!(await confirmar(
+      `Se volverá a generar el Word de ${ids.length} expediente(s) con lo más reciente: la plantilla actual y los criterios nuevos `
+      + '(monto y escritura sin huecos, interior, números romanos y «Y EN CUANTO POR DERECHO LE CORRESPONDA» antes del municipio). '
+      + 'Su estado y su revisión no cambian.'
+      + (conSubido ? ` ${conSubido} con Word subido a mano no se tocan.` : ' Los que tienen un Word subido a mano no se tocan.'),
+      { titulo: 'Actualizar Word a lo más reciente', textoConfirmar: `Actualizar ${ids.length}` },
+    ))) return;
+    let hechos = 0; let errores = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 20) {
+        setActualizando({ hechos: i, total: ids.length });
+        const r = await api.post('/expedientes/actualizar-word', { ids: ids.slice(i, i + 20) }, { timeout: 0 });
+        const nuevos = Object.fromEntries((r.data?.actualizados || []).map((f) => [String(f.id), f]));
+        hechos += Object.keys(nuevos).length;
+        errores += (r.data?.errores || []).length;
+        setHistorial((prev) => prev.map((h) => (nuevos[String(idDe(h))] ? { ...h, ...nuevos[String(idDe(h))] } : h)));
+      }
+      if (errores) avisar.aviso(`Se actualizaron ${hechos}; ${errores} no se pudieron.`);
+      else avisar.exito(`Listo: ${hechos} expediente(s) con el Word actualizado.`);
+      quitarMarcas();
+    } catch (err) {
+      avisar.error(err.response?.data?.detail || 'No se pudieron actualizar.');
+    } finally {
+      setActualizando(null);
+    }
+  };
   // «Word subido» → el expediente deja de usar ese Word y vuelve a la plantilla actual del sistema
   const volverAPlantilla = async (item) => {
     if (!(await confirmar(
@@ -250,6 +282,14 @@ export default function TabHistorial() {
                     style={{ backgroundColor: '#fffbeb', color: '#a16207', borderColor: '#fcd34d' }}>
                     {actualizando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <RefreshCw size={15} />}
                     {actualizando ? ` Actualizando ${actualizando.hechos} de ${actualizando.total}…` : ` Actualizar a la plantilla actual (${conPlantillaVieja.length})`}
+                  </button>
+                )}
+                {conCriteriosViejos.length > 0 && (
+                  <button type="button" className="boton-barra boton-actualizar-criterios" disabled={!!actualizando} onClick={() => actualizarCriterios(conCriteriosViejos)}
+                    title="Volver a generar el Word de los que se hicieron antes de los criterios nuevos (de los que se ven con los filtros actuales)"
+                    style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}>
+                    {actualizando ? <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} /> : <RefreshCw size={15} />}
+                    {actualizando ? ` Actualizando ${actualizando.hechos} de ${actualizando.total}…` : ` Actualizar Word a lo más reciente (${conCriteriosViejos.length})`}
                   </button>
                 )}
                 {!enCompartidos && puedeServidor('documentos') && (
@@ -406,6 +446,14 @@ export default function TabHistorial() {
                       {fases.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
                       <option value="__sin">Quitar de su fase</option>
                     </Selector>
+                  )}
+                  {!enCompartidos && esAdmin && (
+                    <button type="button" className="boton-barra boton-actualizar-criterios" disabled={!!actualizando}
+                      onClick={() => actualizarCriterios((historial || []).filter((h) => marcados[idDe(h)]))}
+                      title="Volver a generar su Word con la plantilla actual y los criterios nuevos"
+                      style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}>
+                      {actualizando ? <Loader2 size={14} className="girando" /> : <RefreshCw size={14} />} Actualizar Word ({marcadosIds.length})
+                    </button>
                   )}
                   <button type="button" className="enlace-pequeno" onClick={quitarMarcas} style={{ marginLeft: 'auto' }}>Quitar marcas</button>
                 </div>

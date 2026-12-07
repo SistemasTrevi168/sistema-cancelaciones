@@ -602,6 +602,9 @@ def romanos_a_letra(texto):
     return re.sub(r"(?<![A-Za-zÁÉÍÓÚÑáéíóúñ0-9])([IVXL]{1,6})(?![A-Za-zÁÉÍÓÚÑáéíóúñ0-9])", cambiar, t)
 
 
+# Sube cuando cambian los criterios de redacción: los expedientes con otra marca se pueden «Actualizar Word»
+CRITERIOS_VERSION = "2026-12-hoja"
+
 FRASE_CORRESPONDA = "Y EN CUANTO POR DERECHO LE CORRESPONDA"
 
 

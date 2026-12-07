@@ -193,6 +193,9 @@ def asegurar_word(expediente, db: Session) -> Optional[str]:
         return None
     completar.marcar_word(ruta_salida, expediente.id)
     expediente.ruta_word_generado = ruta_salida
+    if datos.get("_criterios") and (expediente.datos_extraidos or {}).get("_criterios") != datos["_criterios"]:
+        expediente.datos_extraidos = {**(expediente.datos_extraidos or {}), "_criterios": datos["_criterios"]}
+        flag_modified(expediente, "datos_extraidos")
     db.commit()
     return ruta_salida
 
@@ -402,6 +405,8 @@ def generar_word_versionado(db: Session, nombre_plantilla: Optional[str], datos_
     exito = services.generar_word_cancelacion(ruta, datos_finales, ruta_salida)
     if exito and usada:
         datos_finales["_plantilla_version"] = usada
+    if exito:
+        datos_finales["_criterios"] = services.CRITERIOS_VERSION  # ya hecho con los criterios más recientes
     return exito
 
 
@@ -1142,6 +1147,7 @@ def renglon_historial(exp) -> Dict[str, Any]:
         # Versión de plantilla con la que se generó, y si la plantilla cambió desde entonces
         "plantilla_version": datos_raw.get("_plantilla_version"),
         "plantilla_cambio": plantilla_cambio(datos_raw),
+        "criterios_viejos": datos_raw.get("_criterios") != services.CRITERIOS_VERSION,
         "datos_extraidos": datos,
         "ruta_pdf_constancia": exp.ruta_pdf_constancia,
         "ruta_pdf_carta": exp.ruta_pdf_carta,
@@ -1939,6 +1945,48 @@ def aplicar_edicion(expediente, datos: Dict[str, Any], plantilla: Optional[str],
         kpis.registrar(usuario, "estado", expediente.id, expediente.numero_credito, de=estado_antes, a="GENERADO", motivo="Se editó el expediente")
         db.commit()
     return cambios
+
+
+@app.post("/api/expedientes/actualizar-word")
+def actualizar_word_criterios(payload: Dict[str, Any] = Body(...), db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    """
+    Vuelve a generar el Word de expedientes ya guardados con lo más reciente: la plantilla actual y los criterios
+    nuevos (sin huecos en monto y escritura, interior, romanos y «Y EN CUANTO POR DERECHO LE CORRESPONDA»).
+    El texto del inmueble guardado también se actualiza. No cambia el estado ni la revisión del expediente.
+    Los que tienen un Word subido a mano no se tocan. payload: {"ids": [...]} (hasta 200 por llamada).
+    """
+    ids = []
+    for i in (payload.get("ids") or [])[:200]:
+        try:
+            ids.append(uuid.UUID(str(i)))
+        except ValueError:
+            pass
+    if not ids:
+        raise HTTPException(status_code=400, detail="Marca al menos un expediente.")
+    actualizados, con_word_subido, errores = [], [], []
+    for exp in db.query(models.Expediente).filter(models.Expediente.id.in_(ids)).all():
+        if completar.word_subido(db, exp.id) is not None:
+            con_word_subido.append(str(exp.id))
+            continue
+        datos = dict(exp.datos_extraidos or {})
+        cambio = {}
+        inmueble = str(datos.get("datos_inmueble") or "").strip()
+        if inmueble and inmueble != "NO_ENCONTRADO":
+            nuevo = services.asegurar_corresponda(services.romanos_a_letra(inmueble))
+            if nuevo != inmueble:
+                cambio["datos_inmueble"] = nuevo
+        try:
+            regenerar_word_expediente(exp, {"datos": cambio, "plantilla_actual": True}, db)
+            fila = renglon_historial(exp)
+            fila["word_subido"] = False
+            actualizados.append(fila)
+            kpis.registrar(admin["username"], "actualizar_word", exp.id, exp.numero_credito,
+                           version=(exp.datos_extraidos or {}).get("_plantilla_version"),
+                           cambios={k: [inmueble, v] for k, v in cambio.items()})
+        except Exception as e:
+            db.rollback()
+            errores.append({"id": str(exp.id), "credito": exp.numero_credito, "error": str(getattr(e, "detail", e))[:200]})
+    return {"actualizados": actualizados, "con_word_subido": con_word_subido, "errores": errores}
 
 
 @app.put("/api/expedientes/{expediente_id}/editar")

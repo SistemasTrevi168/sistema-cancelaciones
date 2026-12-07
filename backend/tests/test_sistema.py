@@ -1186,6 +1186,28 @@ chk("hoja: sin pesos -> «… veces el salario … Distrito Federal, con los int
     and _dh.paragraphs[1].runs[1].bold, _th[1])
 chk("hoja: sin número de escritura no queda «número ,»", _th[2] == "Por instrumento de fecha diez de mayo de dos mil uno, otorgado ante la fe del Licenciado X", _th[2])
 chk("hoja: sin fecha de escritura no queda «de fecha ,»", _th[3] == "Por instrumento número seis mil, otorgado ante la fe del Licenciado X", _th[3])
+# Actualizar Word a lo más reciente (expedientes de antes de los criterios)
+import models as _mdh  # noqa: E402
+from sqlalchemy.orm.attributes import flag_modified as _fmh  # noqa: E402
+_dbh = main.SessionLocal()
+_eh = _dbh.get(_mdh.Expediente, uuid.UUID(_ids[0]))
+_eh.datos_extraidos = {k: v for k, v in (_eh.datos_extraidos or {}).items() if k != "_criterios"}
+_eh.datos_extraidos["datos_inmueble"] = 'LA CASA CUATRO, DE LA COLONIA "LAS LOMAS II", EN EL MUNICIPIO DE TECAMAC, ESTADO DE MÉXICO'
+_fmh(_eh, "datos_extraidos")
+_dbh.commit(); _dbh.close()
+_fh = next((x for x in c_cm.get("/api/expedientes", headers=_hc).json() if str(x.get("id")) == _ids[0]), {})
+chk("actualizar Word: el de antes sale como pendiente de actualizar", _fh.get("criterios_viejos") is True, _fh)
+chk("actualizar Word: solo el administrador", cliente().post("/api/expedientes/actualizar-word", json={"ids": [_ids[0]]}).status_code in (401, 403))
+_r = c_cm.post("/api/expedientes/actualizar-word", headers=_hc, json={"ids": [_ids[0], _ids[1]]})
+_ra = {str(f["id"]): f for f in _r.json().get("actualizados", [])} if _r.status_code == 200 else {}
+chk("actualizar Word: los actualiza", _r.status_code == 200 and _ids[0] in _ra and _ids[1] in _ra and not _ra[_ids[0]].get("criterios_viejos"), _r.text[:300])
+_dbh = main.SessionLocal()
+_eh = _dbh.get(_mdh.Expediente, uuid.UUID(_ids[0]))
+chk("actualizar Word: el texto del inmueble ya trae los criterios", (_eh.datos_extraidos or {}).get("datos_inmueble") ==
+    'LA CASA CUATRO, DE LA COLONIA "LAS LOMAS DOS ROMANO", Y EN CUANTO POR DERECHO LE CORRESPONDA, EN EL MUNICIPIO DE TECAMAC, ESTADO DE MÉXICO', (_eh.datos_extraidos or {}).get("datos_inmueble"))
+chk("actualizar Word: no cambia el estado", (_eh.estado or "").upper() == "REVISADO", _eh.estado)
+_dbh.close()
+chk("actualizar Word: el Word nuevo ya dice la frase", "Y EN CUANTO POR DERECHO LE CORRESPONDA" in texto_word(c_cm.post(f"/api/expedientes/{_ids[0]}/generar-word", headers=_hc, json={}).content))
 chk("inmueble: al leer la constancia, «Sin denominación» queda vacío", main._valor_inmueble("Sin denominación") == "" and main._valor_inmueble("SIN MUNICIPIO") == ""
     and main._valor_inmueble("SINALOA") == "SINALOA")
 

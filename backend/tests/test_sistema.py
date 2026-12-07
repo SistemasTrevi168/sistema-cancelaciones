@@ -784,8 +784,8 @@ _t = _inm.redactar_inmueble({"1_vivienda": "12-B", "2_uso_de_suelo": "HABITACION
                              "11_denominacion_del_inmueble": "FRACCIONAMIENTO HABITACIONAL POPULAR", "13_colonia": "HACIENDA REAL DE TULTEPEC II",
                              "15_municipio": "TULTEPEC", "17_estado": "ESTADO DE MÉXICO"})
 chk("inmueble: redacción como la escritura", _t == 'LA VIVIENDA HABITACIONAL MARCADA CON EL NÚMERO Y LETRA DOCE GUION "B", CONSTRUIDA SOBRE EL LOTE OCHO GUION "B", '
-    'MANZANA DIEZ ROMANO, UBICADA EN AVENIDA HACIENDA GERANIOS, DEL FRACCIONAMIENTO HABITACIONAL POPULAR DENOMINADO "HACIENDA REAL DE TULTEPEC II", '
-    'EN EL MUNICIPIO DE TULTEPEC, ESTADO DE MÉXICO', _t)
+    'MANZANA DIEZ ROMANO, UBICADA EN AVENIDA HACIENDA GERANIOS, DEL FRACCIONAMIENTO HABITACIONAL POPULAR DENOMINADO "HACIENDA REAL DE TULTEPEC DOS ROMANO", '
+    'Y EN CUANTO POR DERECHO LE CORRESPONDA, EN EL MUNICIPIO DE TULTEPEC, ESTADO DE MÉXICO', _t)
 c_ses = cliente()
 if True:
     _r = c_ses.post("/api/auth/login", json={"username": f"ana_{SUF}", "password": "Prueba2026!", "mantener": True})
@@ -1153,9 +1153,39 @@ chk("inmueble: denominación y colonia iguales no se repiten", _ti.count("AMÉRI
 _den = "LA VIVIENDA DE INTERES SOCIAL NUMERO 003 NUCLEO 16 MANZANA B EDIFICIO 52 DEL MODULO HABITACIONAL JOSE MARIA MORELOS Y PAVON"
 _ti = _inm.redactar_inmueble({"1_vivienda": "003", "2_uso_de_suelo": "HABITACIONAL", "5_manzana": "B", "9_calle": "NO CONSTA", "11_denominacion_del_inmueble": _den})
 chk("inmueble: denominación con la descripción completa (vivienda y manzana una sola vez)",
-    _ti == 'LA VIVIENDA HABITACIONAL DE INTERÉS SOCIAL MARCADA CON EL NÚMERO TRES, MANZANA "B", NÚCLEO DIECISÉIS, EDIFICIO CINCUENTA Y DOS, DEL MÓDULO HABITACIONAL JOSE MARIA MORELOS Y PAVON', _ti)
+    _ti == 'LA VIVIENDA HABITACIONAL DE INTERÉS SOCIAL MARCADA CON EL NÚMERO TRES, MANZANA "B", NÚCLEO DIECISÉIS, EDIFICIO CINCUENTA Y DOS, DEL MÓDULO HABITACIONAL JOSE MARIA MORELOS Y PAVON, Y EN CUANTO POR DERECHO LE CORRESPONDA', _ti)
 _ti = _inm.redactar_inmueble({"11_denominacion_del_inmueble": _den, "15_municipio": "ECATEPEC"})
 chk("inmueble: si no viene «Vivienda», el número se toma de la denominación", _ti.startswith("LA VIVIENDA DE INTERÉS SOCIAL MARCADA CON EL NÚMERO TRES, NÚCLEO DIECISÉIS, MANZANA"), _ti)
+# --- Hoja de criterios: interior, romanos, «y en cuanto por derecho le corresponda» y huecos del Word ---
+_ti = _inm.redactar_inmueble({"1_vivienda": "DEPARTAMENTO 202", "3_no_interior": "202", "4_lote": "5", "15_municipio": "TECAMAC", "17_estado": "MEXICO"})
+chk("hoja: el interior igual al número de la vivienda no se escribe", "INTERIOR" not in _ti, _ti)
+_ti = _inm.redactar_inmueble({"1_vivienda": "12", "3_no_interior": "B", "15_municipio": "TECAMAC"})
+chk("hoja: un interior distinto sí se escribe", 'INTERIOR "B"' in _ti, _ti)
+_ti = _inm.redactar_inmueble({"1_vivienda": "3", "5_manzana": '"II"', "12_seccion": "IV", "13_colonia": 'HACIENDA REAL "II"', "15_municipio": "TULTEPEC"})
+chk("hoja: romanos entre comillas tal cual y sin comillas a la letra",
+    'MANZANA "II"' in _ti and "SECCIÓN CUATRO ROMANO" in _ti and 'HACIENDA REAL "II"' in _ti and '""' not in _ti, _ti)
+chk("hoja: «Y EN CUANTO POR DERECHO LE CORRESPONDA» antes del municipio", ', Y EN CUANTO POR DERECHO LE CORRESPONDA, EN EL MUNICIPIO DE TULTEPEC' in _ti, _ti)
+_ti = _inm.redactar_inmueble({"1_vivienda": "3", "4_lote": "8"})
+chk("hoja: sin municipio ni estado, la frase va al final", _ti.endswith(", Y EN CUANTO POR DERECHO LE CORRESPONDA"), _ti)
+chk("hoja: al hacer el Word se agrega a textos de antes y se quita el cajón", services.convertir_inmueble_a_letras(
+    "LA CASA 4, Y SU CORRESPONDIENTE CAJÓN DE ESTACIONAMIENTO, DE LA COLONIA \"LAS LOMAS II\", EN EL MUNICIPIO DE TECAMAC, ESTADO DE MÉXICO")
+    == 'LA CASA cuatro, DE LA COLONIA "LAS LOMAS DOS ROMANO", Y EN CUANTO POR DERECHO LE CORRESPONDA, EN EL MUNICIPIO DE TECAMAC, ESTADO DE MÉXICO')
+chk("hoja: la frase no se repite", services.convertir_inmueble_a_letras(_ti).count("CORRESPONDA") == 1)
+from docx import Document as _DocH  # noqa: E402
+_dh = _DocH()
+_dh.add_paragraph("otorgó un crédito hasta por  veces el salario mínimo mensual vigente en ese entonces en el Distrito Federal, equivalente a esa fecha a la cantidad de $150,000.00 M.N. (CIENTO CINCUENTA MIL PESOS), con los intereses y demás accesorios legales ahí precisados.")
+_ph = _dh.add_paragraph("un crédito hasta por ")
+_ph.add_run("cuarenta y cinco punto dos mil noventa y cinco").bold = True
+_ph.add_run(" veces el salario mínimo mensual vigente en ese entonces en el Distrito Federal, equivalente a esa fecha a la cantidad de , con los intereses y demás accesorios legales ahí precisados.")
+_dh.add_paragraph("Por instrumento número , de fecha diez de mayo de dos mil uno, otorgado ante la fe del Licenciado X")
+_dh.add_paragraph("Por instrumento número seis mil, de fecha , otorgado ante la fe del Licenciado X")
+services.quitar_huecos(_dh)
+_th = [p.text for p in _dh.paragraphs]
+chk("hoja: sin veces salario -> «hasta por la cantidad de $…»", _th[0] == "otorgó un crédito hasta por la cantidad de $150,000.00 M.N. (CIENTO CINCUENTA MIL PESOS), con los intereses y demás accesorios legales ahí precisados.", _th[0])
+chk("hoja: sin pesos -> «… veces el salario … Distrito Federal, con los intereses»", _th[1] == "un crédito hasta por cuarenta y cinco punto dos mil noventa y cinco veces el salario mínimo mensual vigente en ese entonces en el Distrito Federal, con los intereses y demás accesorios legales ahí precisados."
+    and _dh.paragraphs[1].runs[1].bold, _th[1])
+chk("hoja: sin número de escritura no queda «número ,»", _th[2] == "Por instrumento de fecha diez de mayo de dos mil uno, otorgado ante la fe del Licenciado X", _th[2])
+chk("hoja: sin fecha de escritura no queda «de fecha ,»", _th[3] == "Por instrumento número seis mil, otorgado ante la fe del Licenciado X", _th[3])
 chk("inmueble: al leer la constancia, «Sin denominación» queda vacío", main._valor_inmueble("Sin denominación") == "" and main._valor_inmueble("SIN MUNICIPIO") == ""
     and main._valor_inmueble("SINALOA") == "SINALOA")
 
@@ -1169,7 +1199,7 @@ chk("revisión: un operador no entra por el acceso de revisores", c_op.post("/ap
 _hr = {"Authorization": "Bearer " + c_rv.post("/api/auth/login", json={"username": _rv, "password": "Prueba2026!", "portal": "revisor"}).json()["token"]}
 _ho = {"Authorization": "Bearer " + c_op.post("/api/auth/login", json={"username": _opr, "password": "Prueba2026!"}).json()["token"]}
 _r = c_op.post("/api/expedientes/guardar", headers=_ho, json={"expedientes": [{"ref": "r1", "plantilla": "EDOMEX_AP_H_CASADO",
-        "datos": dict(DATOS, numero_credito="19" + str(uuid.uuid4().int)[:8], nombre_acreditado=f"REVISADO PRUEBA {_L}", numero_escritura="")}]})
+        "datos": dict(DATOS, numero_credito="19" + str(uuid.uuid4().int)[:8], nombre_acreditado=f"REVISADO PRUEBA {_L}", numero_escritura="", fecha_escritura="")}]})
 _idr = _r.json()["resultados"][0]["expediente_id"]
 chk("revisión: sin operadores asignados la bandeja está vacía", c_rv.get("/api/revision/bandeja", headers=_hr).json().get("sin_asignar") is True)
 chk("revisión: un operador no entra a la bandeja", c_op.get("/api/revision/bandeja", headers=_ho).status_code == 403)

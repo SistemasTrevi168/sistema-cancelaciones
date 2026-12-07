@@ -8,11 +8,15 @@ Ejemplo (desglose -> texto):
   ->
   LA VIVIENDA HABITACIONAL MARCADA CON EL NÚMERO Y LETRA DOCE GUION "B", CONSTRUIDA SOBRE EL LOTE OCHO GUION "B",
   MANZANA DIEZ ROMANO, UBICADA EN AVENIDA HACIENDA GERANIOS, DEL FRACCIONAMIENTO HABITACIONAL POPULAR DENOMINADO
-  "HACIENDA REAL DE TULTEPEC II", EN EL MUNICIPIO DE TULTEPEC, ESTADO DE MÉXICO
+  "HACIENDA REAL DE TULTEPEC DOS ROMANO", Y EN CUANTO POR DERECHO LE CORRESPONDA, EN EL MUNICIPIO DE TULTEPEC, ESTADO DE MÉXICO
 
 Lo que no viene en la constancia simplemente no se escribe, tampoco lo que dice que no existe («SIN DENOMINACIÓN»,
 «SIN MUNICIPIO», «S/N», «NO APLICA»…). Si un dato viene repetido en otro lugar (la manzana también dentro de la calle,
 la colonia igual a la denominación…), sale una sola vez. El texto se puede corregir a mano en pantalla.
+
+Criterios de la hoja: el interior igual al número de la vivienda no se escribe; los romanos sin comillas van a la letra
+(«II» -> «DOS ROMANO») y entre comillas («"II"») tal cual; y siempre «Y EN CUANTO POR DERECHO LE CORRESPONDA» antes
+del municipio.
 """
 import re
 from typing import Dict, Optional
@@ -110,6 +114,8 @@ def numero_con_letra(valor: str, permitir_romano: bool = True) -> (str, bool):
     v = re.sub(r"^(?:N[UÚ]MERO|N[UÚ]M\.?|NO\.?|#)\s*", "", v)
     if not v:
         return "", False
+    if re.fullmatch(r'["“][^"“”]+["”]', v):
+        return '"' + v[1:-1].strip() + '"', False  # entre comillas («"II"»): tal cual
     if permitir_romano and re.fullmatch(r"[IVXL]{1,6}", v) and _ROMANO.match(v):
         n = services.romano_a_entero(v)
         if n:
@@ -145,8 +151,19 @@ def _tipo_y_numero(vivienda: str):
 
 
 def _entre_comillas(nombre: str) -> str:
-    n = nombre.strip().strip('"“”').strip()
+    n = nombre.strip()
+    if re.fullmatch(r'["“][^"“”]*["”]', n):
+        n = n[1:-1].strip()
+    elif re.search(r'["“”]', n):
+        return n.replace("“", '"').replace("”", '"')  # ya trae comillas dentro («HACIENDA REAL "II"»): tal cual
     return f'"{n}"' if n else ""
+
+
+def _nucleo(valor: str) -> str:
+    """Lo que identifica al número: «DEPARTAMENTO 202» -> «202», «12-B» -> «12B»."""
+    v = _limpio(valor)
+    v = re.sub(r"^\D*?(?=\d)", "", v) if re.search(r"\d", v) else re.sub(r"^(?:N[UÚ]MERO|NO\.?|#)\s*", "", v)
+    return _norm(v)
 
 
 def _estado(valor: str) -> str:
@@ -235,7 +252,8 @@ def redactar_inmueble(puntos: Dict[str, str]) -> str:
         femenino, o_a = False, "O"
         partes.append("EL INMUEBLE" + (f" DE USO {uso}" if uso else ""))
 
-    if g("3_no_interior"):
+    # El interior igual al número de la vivienda no se escribe
+    if g("3_no_interior") and not (numero and _nucleo(g("3_no_interior")) == _nucleo(numero)):
         partes.append(f"INTERIOR {numero_con_letra(g('3_no_interior'), False)[0]}")
     sector = g("14_sector")
     if sector:
@@ -314,8 +332,9 @@ def redactar_inmueble(puntos: Dict[str, str]) -> str:
         if parte and _norm(parte) not in vistas:
             vistas.add(_norm(parte))
             unicas.append(parte)
-    texto = ", ".join(unicas)
-    return re.sub(r"\s{2,}", " ", texto).strip()
+    texto = re.sub(r"\s{2,}", " ", ", ".join(unicas)).strip()
+    # Romanos sin comillas a la letra y «Y EN CUANTO POR DERECHO LE CORRESPONDA» antes del municipio
+    return services.asegurar_corresponda(services.romanos_a_letra(texto))
 
 
 def _valor_letra(valor: str) -> str:

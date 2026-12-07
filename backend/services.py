@@ -572,28 +572,73 @@ def expandir_abreviaturas(texto):
     return re.sub(r"\s{2,}", " ", t).strip()
 
 
+def _en_mayusculas(texto):
+    letras = [c for c in str(texto or "") if c.isalpha()]
+    return not letras or sum(c.isupper() for c in letras) >= len(letras) / 2
+
+
+def romanos_a_letra(texto):
+    """
+    Números romanos del inmueble a la letra: «HACIENDA REAL II» -> «HACIENDA REAL DOS ROMANO».
+    Si el romano viene entre comillas («"II"») se deja tal cual, como viene en la constancia.
+    """
+    t = str(texto or "")
+    mayus = _en_mayusculas(t)
+
+    def cambiar(m):
+        rom = m.group(1)
+        ini, fin = m.span(1)
+        antes, despues = t[ini - 1:ini], t[fin:fin + 1]
+        if antes in ('"', "“") and despues in ('"', "”"):
+            return rom  # «"II"»: tal cual
+        if rom == "L" or re.match(r"\s*ROMANO\b", t[fin:], re.I):
+            return rom
+        n = romano_a_entero(rom)
+        if not n:
+            return rom
+        dicho = " ".join(str(numero_a_palabras_generico(n)).split()) + " romano"
+        return dicho.upper() if mayus else dicho.lower()
+
+    return re.sub(r"(?<![A-Za-zÁÉÍÓÚÑáéíóúñ0-9])([IVXL]{1,6})(?![A-Za-zÁÉÍÓÚÑáéíóúñ0-9])", cambiar, t)
+
+
+FRASE_CORRESPONDA = "Y EN CUANTO POR DERECHO LE CORRESPONDA"
+
+
+def asegurar_corresponda(texto):
+    """
+    En todos los proyectos el inmueble lleva «Y EN CUANTO POR DERECHO LE CORRESPONDA» justo antes del municipio
+    (o del estado si no hay municipio, o al final) y ya no «y su correspondiente cajón de estacionamiento».
+    """
+    t = str(texto or "").strip()
+    if not t or t == "NO_ENCONTRADO":
+        return texto
+    t = re.sub(r",?\s*Y\s+SU\s+CORRESPONDIENTE\s+CAJ[OÓ]N\s+DE\s+ESTACIONAMIENTO\b", "", t, flags=re.I)
+    if re.search(r"EN\s+CUANTO\s+POR\s+DERECHO\s+LE\s+CORRESPONDA", t, re.I):
+        return t
+    frase = FRASE_CORRESPONDA if _en_mayusculas(t) else FRASE_CORRESPONDA.lower()
+    m = re.search(r"\b(?:EN\s+EL\s+MUNICIPIO|EN\s+LA\s+ALCALD[IÍ]A|MUNICIPIO\s+DE|ALCALD[IÍ]A\s+)", t, re.I)
+    if not m:
+        estados = list(re.finditer(r"\b(?:EN\s+EL\s+ESTADO\s+DE|EN\s+LA\s+CIUDAD\s+DE|EN\s+CIUDAD\s+DE|ESTADO\s+DE\s+M[EÉ]XICO|CIUDAD\s+DE\s+M[EÉ]XICO)", t, re.I))
+        m = estados[-1] if estados else None
+    if m and t[:m.start()].strip(" ,"):
+        return f"{t[:m.start()].rstrip(' ,')}, {frase}, {t[m.start():].lstrip(' ,')}"
+    return f"{t.rstrip(' ,.')}, {frase}"
+
+
 def convertir_inmueble_a_letras(texto_inmueble):
     if not texto_inmueble or texto_inmueble == "NO_ENCONTRADO":
         return texto_inmueble
-
-    mapa_romanos = {
-        'I': 'uno', 'II': 'dos', 'III': 'tres', 'IV': 'cuatro', 'V': 'cinco',
-        'VI': 'seis', 'VII': 'siete', 'VIII': 'ocho', 'IX': 'nueve', 'X': 'diez',
-        'XI': 'once', 'XII': 'doce', 'XIII': 'trece', 'XIV': 'catorce', 'XV': 'quince'
-    }
-
-    def reemplazar_romano(match):
-        rom = match.group(0).upper()
-        return mapa_romanos.get(rom, rom)
 
     def reemplazar_arabigo(match):
         num_str = match.group(0)
         return numero_a_palabras_generico(num_str).lower()
 
-    texto_procesado = re.sub(r'\b(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV)\b', reemplazar_romano, texto_inmueble, flags=re.IGNORECASE)
+    # Romanos sin comillas -> «DOS ROMANO»; entre comillas («"II"») se quedan como vienen
+    texto_procesado = romanos_a_letra(texto_inmueble)
     texto_procesado = re.sub(r'\b(?!\d{5}\b)\d+\b', reemplazar_arabigo, texto_procesado)
 
-    return texto_procesado
+    return asegurar_corresponda(texto_procesado)
 
 def extraer_oficina_registral(texto):
     match = re.search(r'OFICINA\s+DE\s+["“\']?([^"”\'\n\r]+?)["”\']?\s+INMUEBLES', texto, re.IGNORECASE)
@@ -1486,6 +1531,61 @@ def marcar_instrumento_privado(documento):
     return False
 
 
+def _sustituir_en_runs(parrafo, inicio, fin, nuevo):
+    """Cambia el texto [inicio, fin) del párrafo por «nuevo» sin perder el formato de los demás trozos."""
+    pos, puesto = 0, False
+    for r in parrafo.runs:
+        t = r.text
+        a, b = pos, pos + len(t)
+        pos = b
+        if b <= inicio or a >= fin:
+            continue
+        s, e = max(inicio, a) - a, min(fin, b) - a
+        if not puesto:
+            r.text = t[:s] + nuevo + t[e:]
+            puesto = True
+        else:
+            r.text = t[:s] + t[e:]
+    return puesto
+
+
+_SALARIO = r"veces\s+el\s+salario\s+m[ií]nimo\s+mensual\s+vigente\s+en\s+ese\s+entonces\s+en\s+el\s+Distrito\s+Federal"
+_HUECOS = [
+    # «… punto dosveces el salario» (plantilla sin espacio antes de «veces»)
+    (re.compile(r"([a-záéíóúñ])(veces\s+el\s+salario)"), lambda m: f"{m.group(1)} {m.group(2)}"),
+    # Sin veces salario: «hasta por  veces el salario …, equivalente a esa fecha a la cantidad de $X» -> «hasta por la cantidad de $X»
+    (re.compile(rf"(hasta\s+por)\s+{_SALARIO}\s*,?\s*equivalente\s+a\s+esa\s+fecha\s+a\s+la\s+cantidad\s+de\s+(?=[$\d])", re.I),
+     lambda m: f"{m.group(1)} la cantidad de "),
+    # Sin monto en pesos: «… Distrito Federal, equivalente a esa fecha a la cantidad de , con los intereses» -> «… Distrito Federal, con los intereses»
+    (re.compile(rf"(\S\s*{_SALARIO})\s*,?\s*equivalente\s+a\s+esa\s+fecha\s+a\s+la\s+cantidad\s+de\s*,?\s*(?=(con\s+los\s+intereses|y\s+correspondiente))", re.I),
+     lambda m: f"{m.group(1)}{', ' if m.group(2).lower().startswith('con') else ' '}"),
+    # Sin número de escritura: «Por instrumento número , de fecha X» -> «Por instrumento de fecha X»
+    (re.compile(r"(Por\s+instrumento(?:\s+privado)?)\s+n[uú]mero\s*,?\s*(?=de\s+fecha\s+\S)", re.I), lambda m: f"{m.group(1)} "),
+    # Sin fecha de escritura: «número X, de fecha , otorgado» -> «número X, otorgado»
+    (re.compile(r"(Por\s+instrumento(?:\s+privado)?\s+n[uú]mero\s+[^,]*?\S)\s*,?\s*de\s+fecha\s*,?\s*(?=otorgad[oa])", re.I), lambda m: f"{m.group(1)}, "),
+]
+
+
+def quitar_huecos(documento):
+    """
+    Que no queden huecos en blanco cuando falta un dato (como pide la hoja de criterios):
+      · Sin veces salario  -> «un crédito hasta por la cantidad de $… M.N. (…), con los intereses …»
+      · Sin pesos          -> «un crédito hasta por … veces el salario mínimo … en el Distrito Federal, con los intereses …»
+      · Sin número o sin fecha de la escritura -> se quita «número» o «de fecha» (basta el notario y uno de los dos).
+    Regresa cuántos cambios hizo.
+    """
+    cambios = 0
+    for p in _parrafos(documento):
+        for patron, nuevo in _HUECOS:
+            for _ in range(6):
+                texto = "".join(r.text for r in p.runs)
+                m = patron.search(texto)
+                if not m or not _sustituir_en_runs(p, m.start(), m.end(), nuevo(m)):
+                    break
+                cambios += 1
+    return cambios
+
+
 def generar_word_cancelacion(ruta_plantilla, datos, ruta_salida):
     if not os.path.exists(ruta_plantilla):
         ruta_plantilla_alt = os.path.join("templates", "plantilla_manera2.docx")
@@ -1579,6 +1679,10 @@ def generar_word_cancelacion(ruta_plantilla, datos, ruta_salida):
             marcar_instrumento_privado(doc.docx)
     except Exception as e:
         print(f"No se pudo poner «instrumento privado»: {e}")
+    try:
+        quitar_huecos(doc.docx)
+    except Exception as e:
+        print(f"No se pudieron quitar los huecos: {e}")
 
     directorio_salida = os.path.dirname(ruta_salida)
     if directorio_salida:

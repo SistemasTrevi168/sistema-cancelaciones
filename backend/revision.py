@@ -37,7 +37,7 @@ _SIN = {"", "NO_ENCONTRADO", "NONE", "NULL", "N/A"}
 
 # Lo que el sistema revisa solo: (id, título, detalle, prendida por omisión)
 REGLAS = [
-    ("escritura", "Falta notario, número o fecha de escritura", "Los mismos datos que hoy marcan «Incidencia».", True),
+    ("escritura", "Falta notario, número o fecha de escritura", "Necesita el notario y, además, el número o la fecha de la escritura (como «Incidencia»).", True),
     ("carta", "Faltan los datos de la carta de instrucción", "Número de carta, fecha de la carta o fecha de liquidación vacíos.", True),
     ("conyuge", "Plantilla de casado(a) sin cónyuge", "La plantilla pide el nombre del cónyuge y viene vacío.", True),
     ("soltero", "Plantilla de soltero(a) con cónyuge", "Trae cónyuge, pero la plantilla es de soltero(a).", True),
@@ -187,8 +187,12 @@ def alertas_de(exp, reglas: Dict[str, bool], creditos: Optional[Dict[str, int]] 
             titulo = next(t for i, t, _, _ in REGLAS if i == rid)
             salida.append({"id": rid, "titulo": titulo, "detalle": detalle})
 
-    faltan = [n for k, n in (("notario_origen_completo", "notario"), ("numero_escritura", "número de escritura"),
-                             ("fecha_escritura", "fecha de escritura")) if _vacio(d.get(k))]
+    # Basta el notario con el número de la escritura, o el notario con la fecha (hoja de criterios, igual que «Incidencia»)
+    faltan = []
+    if _vacio(d.get("notario_origen_completo")):
+        faltan.append("notario")
+    if _vacio(d.get("numero_escritura")) and _vacio(d.get("fecha_escritura")):
+        faltan.append("número o fecha de escritura")
     if faltan:
         agregar("escritura", "Falta: " + ", ".join(faltan) + ".")
     if _vacio(d.get("numero_carta")) and _vacio(d.get("fecha_expedicion")) and _vacio(d.get("fecha_liquidacion")):
